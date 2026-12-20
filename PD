@@ -311,16 +311,30 @@ screenGui.ResetOnSpawn = false
 screenGui.IgnoreGuiInset = true
 screenGui.DisplayOrder = 50
 screenGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
-pcall(function()
-	if gethui then
-		screenGui.Parent = gethui()
-	else
-		screenGui.Parent = playerGui
+
+local function attachGui(gui)
+	local attached = false
+	if type(gethui) == "function" then
+		pcall(function()
+			local hui = gethui()
+			if hui then
+				gui.Parent = hui
+				attached = (gui.Parent == hui)
+			end
+		end)
 	end
-end)
-if not screenGui.Parent then
-	screenGui.Parent = playerGui
+	if not attached then
+		pcall(function()
+			local cg = game:GetService("CoreGui")
+			gui.Parent = cg
+			attached = (gui.Parent == cg)
+		end)
+	end
+	if not attached then
+		gui.Parent = playerGui
+	end
 end
+attachGui(screenGui)
 
 local overlay = Instance.new("Frame")
 overlay.Size = UDim2.fromScale(1, 1)
@@ -865,7 +879,6 @@ local function createSlider(tab, text, min, max, current, callback)
 	UserInputService.InputEnded:Connect(releaseSlider)
 	UserInputService.TouchEnded:Connect(releaseSlider)
 end
-
 -- ===================== AIM + СТРЕЛЬБА =====================
 local lockedChar = nil
 local aimMethod = 1
