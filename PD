@@ -1,5 +1,5 @@
 --[[
-	HvH-меню для телефонов (LocalScript)
+	HvH-меню для телефонов (LocalScript / Executor)
 	Куда класть: StarterPlayer > StarterPlayerScripts
 ]]
 
@@ -11,9 +11,19 @@ local TweenService = game:GetService("TweenService")
 local TextChatService = game:GetService("TextChatService")
 
 local LocalPlayer = Players.LocalPlayer
-local playerGui = LocalPlayer:WaitForChild("PlayerGui")
+if not LocalPlayer then
+	Players:GetPropertyChangedSignal("LocalPlayer"):Wait()
+	LocalPlayer = Players.LocalPlayer
+end
+
+local playerGui = LocalPlayer:WaitForChild("PlayerGui", 15) or LocalPlayer:FindFirstChildOfClass("PlayerGui")
+if not playerGui then return end
 
 local Camera = workspace.CurrentCamera
+if not Camera then
+	workspace:GetPropertyChangedSignal("CurrentCamera"):Wait()
+	Camera = workspace.CurrentCamera
+end
 workspace:GetPropertyChangedSignal("CurrentCamera"):Connect(function()
 	Camera = workspace.CurrentCamera or Camera
 end)
@@ -301,7 +311,16 @@ screenGui.ResetOnSpawn = false
 screenGui.IgnoreGuiInset = true
 screenGui.DisplayOrder = 50
 screenGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
-screenGui.Parent = playerGui
+pcall(function()
+	if gethui then
+		screenGui.Parent = gethui()
+	else
+		screenGui.Parent = playerGui
+	end
+end)
+if not screenGui.Parent then
+	screenGui.Parent = playerGui
+end
 
 local overlay = Instance.new("Frame")
 overlay.Size = UDim2.fromScale(1, 1)
@@ -309,7 +328,6 @@ overlay.BackgroundTransparency = 1
 overlay.ZIndex = 1
 overlay.Parent = screenGui
 
--- Экран проигрыша ("ЛОШПЕД" на 5 секунд)
 local loshpedScreen = Instance.new("Frame")
 loshpedScreen.Size = UDim2.fromScale(1, 1)
 loshpedScreen.BackgroundColor3 = Color3.fromRGB(10, 10, 14)
@@ -352,7 +370,6 @@ addStroke(fovCircle, WHITE, 1.2)
 addCorner(fovCircle, 999)
 fovCircle.Parent = overlay
 
--- Выпадающее меню фильтров
 local filterPopup = Instance.new("ScrollingFrame")
 filterPopup.Size = UDim2.fromOffset(220, 175)
 filterPopup.Position = UDim2.new(0.5, -110, 0.5, -87)
@@ -418,7 +435,6 @@ local function openFilterPopup(titleText, knownMap, filterMap)
 	filterPopup.Visible = true
 end
 
--- Мем за дальний килл
 local memePanel = Instance.new("Frame")
 memePanel.Size = UDim2.fromOffset(250, 175)
 memePanel.Position = UDim2.new(0, -270, 1, -190)
@@ -482,7 +498,6 @@ local function triggerMemeAlert(dist)
 	end)
 end
 
--- Тосты спавна ботов
 local toastContainer = Instance.new("Frame")
 toastContainer.Size = UDim2.new(0, 240, 1, -24)
 toastContainer.Position = UDim2.new(1, -252, 0, 12)
@@ -523,11 +538,10 @@ local function showBotSpawnToast(botName)
 			Position = UDim2.new(1.35, 0, 0, 0)
 		})
 		out:Play()
-		out.Completed:Connect(function() toast:Destroy() end)
+		out.Completed:Connect(function() if toast.Parent then toast:Destroy() end end)
 	end)
 end
 
--- Кнопка меню
 local menuBtn = Instance.new("TextButton")
 menuBtn.Size = UDim2.fromOffset(48, 48)
 menuBtn.Position = MENU_BTN_DEFAULT
@@ -543,7 +557,6 @@ addCorner(menuBtn, 24)
 addStroke(menuBtn, C.accent, 2)
 menuBtn.Parent = screenGui
 
--- Кнопка AIM
 local aimBtn = Instance.new("TextButton")
 aimBtn.Size = UDim2.fromOffset(70, 70)
 aimBtn.Position = AIM_BTN_DEFAULT
@@ -560,7 +573,6 @@ addCorner(aimBtn, 35).CornerRadius = UDim.new(0.5, 0)
 local aimStroke = addStroke(aimBtn, WHITE, 2)
 aimBtn.Parent = screenGui
 
--- Окно меню
 local frame = Instance.new("Frame")
 frame.AnchorPoint = Vector2.new(0.5, 0.5)
 frame.Position = UDim2.fromScale(0.5, 0.5)
@@ -625,6 +637,7 @@ tabLayout.Parent = tabBar
 local tabs, tabButtons = {}, {}
 local snakePaused = true
 local activeGameName = "Hub"
+local renderSnake = function() end
 
 local function selectTab(name)
 	for n, content in pairs(tabs) do
@@ -636,7 +649,11 @@ local function selectTab(name)
 		b.BackgroundColor3 = on and C.accent or C.btn
 		b.TextColor3 = on and WHITE or C.dim
 	end
-	if name ~= "Games" or activeGameName ~= "Snake" then snakePaused = true end
+	if name ~= "Games" or activeGameName ~= "Snake" then
+		snakePaused = true
+	else
+		task.defer(renderSnake)
+	end
 end
 
 local function createTab(name, text, order, isContainer)
@@ -876,7 +893,7 @@ aimBtn.InputBegan:Connect(function(input)
 end)
 
 UserInputService.InputBegan:Connect(function(input)
-	if frame.Visible then return end
+	if frame.Visible or not screenGui then return end
 	if input.UserInputType == Enum.UserInputType.MouseButton1 then
 		isFiring = true
 	elseif input.UserInputType == Enum.UserInputType.Touch and input.Position.X > screenGui.AbsoluteSize.X * 0.45 then
@@ -912,6 +929,9 @@ frame:GetPropertyChangedSignal("Visible"):Connect(function()
 		setAiming(false); isFiring = false
 		for _, content in pairs(tabs) do
 			if content:IsA("ScrollingFrame") then content.ScrollingEnabled = true end
+		end
+		if gamesTab.Visible and activeGameName == "Snake" then
+			task.defer(renderSnake)
 		end
 	else
 		snakePaused = true
@@ -1040,7 +1060,7 @@ createSlider(menuTab, "Размер меню, %", 60, 120, settings.MenuScale, f
 
 local quitBtn = gridButton(menuTab, "Quit", Color3.fromRGB(168, 48, 56))
 
--- ===================== ИГРЫ (ЗМЕЙКА + 10 ИГР) =====================
+-- ===================== ИГРЫ (1–11) =====================
 local gameBar = Instance.new("Frame")
 gameBar.Size = UDim2.new(1, 0, 0, 24)
 gameBar.BackgroundColor3 = C.bar
@@ -1111,7 +1131,11 @@ local function openGame(id, titleText)
 	for k, v in pairs(gameViews) do v.Visible = (k == id) end
 	backToGamesBtn.Visible = (id ~= "Hub")
 	gameTitleLbl.Text = titleText
-	if id ~= "Snake" then snakePaused = true end
+	if id ~= "Snake" then
+		snakePaused = true
+	else
+		task.defer(renderSnake)
+	end
 end
 backToGamesBtn.Activated:Connect(function() openGame("Hub", "Игры (11)") end)
 
@@ -1170,10 +1194,12 @@ local function spawnSnakeFood()
 		if not busy then snakeFood = Vector2.new(fx, fy) return end
 	end
 end
-local function renderSnake()
-	for _, cell in ipairs(snakeCells) do cell:Destroy() end
+renderSnake = function()
+	for _, cell in ipairs(snakeCells) do if cell and cell.Parent then cell:Destroy() end end
 	table.clear(snakeCells)
-	local cw, ch = math.max(1, snakeBoard.AbsoluteSize.X) / SNAKE_COLS, math.max(1, snakeBoard.AbsoluteSize.Y) / SNAKE_ROWS
+	local bx, by = snakeBoard.AbsoluteSize.X, snakeBoard.AbsoluteSize.Y
+	if bx < 24 or by < 24 then bx, by = 220, 150 end
+	local cw, ch = bx / SNAKE_COLS, by / SNAKE_ROWS
 	local foodF = Instance.new("Frame")
 	foodF.Size = UDim2.fromOffset(math.max(4, cw - 2), math.max(4, ch - 2))
 	foodF.Position = UDim2.fromOffset((snakeFood.X - 1) * cw + 1, (snakeFood.Y - 1) * ch + 1)
@@ -1199,10 +1225,11 @@ end
 snakeStartBtn.Activated:Connect(function()
 	if snakeGameOver then resetSnake(true) return end
 	snakePaused = not snakePaused; snakeStartBtn.Text = snakePaused and "Старт" or "Пауза"
+	if not snakePaused then renderSnake() end
 end)
 snakeRestartBtn.Activated:Connect(function() resetSnake(true) end)
 resetSnake(false)
-addHubButton("Snake", "1. Змейка", 1, renderSnake)
+addHubButton("Snake", "1. Змейка", 1, function() task.defer(renderSnake) end)
 
 -- 2. 2048
 local v2048 = makeGameView("G2048")
@@ -1303,152 +1330,6 @@ makeSmallBtn(pad2048, "▶", UDim2.fromOffset(32, 32), UDim2.fromOffset(68, 34))
 reset2048()
 addHubButton("G2048", "2. 2048", 2)
 
--- 3. Сапёр
-local vMine = makeGameView("Mines")
-local mineInfo = Instance.new("TextLabel")
-mineInfo.Size = UDim2.new(0.65, 0, 0, 22); mineInfo.BackgroundTransparency = 1; mineInfo.Text = "Мин: 5 | Осталось: 20"
-mineInfo.TextColor3 = WHITE; mineInfo.Font = Enum.Font.GothamBold; mineInfo.TextSize = 11; mineInfo.TextXAlignment = Enum.TextXAlignment.Left; mineInfo.ZIndex = 23; mineInfo.Parent = vMine
-local mineGrid = Instance.new("Frame")
-mineGrid.Size = UDim2.fromOffset(156, 156); mineGrid.Position = UDim2.fromOffset(0, 26); mineGrid.BackgroundTransparency = 1; mineGrid.Parent = vMine
-local mineGL = Instance.new("UIGridLayout"); mineGL.CellSize = UDim2.fromOffset(29, 29); mineGL.CellPadding = UDim2.fromOffset(2, 2); mineGL.Parent = mineGrid
-local mines, mineBtns, mineSafeLeft = {}, {}, 20
-local function resetMines()
-	table.clear(mines); mineSafeLeft = 20; mineInfo.Text = "Мин: 5 | Осталось: 20"
-	local pool = {}
-	for i = 1, 25 do pool[i] = i end
-	for i = 1, 5 do
-		local idx = math.random(i, 25)
-		pool[i], pool[idx] = pool[idx], pool[i]
-		mines[pool[i]] = true
-	end
-	for i = 1, 25 do
-		local b = mineBtns[i]; b.Text = ""; b.BackgroundColor3 = C.btn; b.Active = true
-	end
-end
-for i = 1, 25 do
-	local b = Instance.new("TextButton")
-	b.Text = ""; b.TextColor3 = WHITE; b.Font = Enum.Font.GothamBold; b.TextSize = 12; b.BackgroundColor3 = C.btn; b.ZIndex = 23; addCorner(b, 5); b.Parent = mineGrid
-	mineBtns[i] = b
-	b.Activated:Connect(function()
-		if not b.Active then return end
-		b.Active = false
-		if mines[i] then
-			b.Text = "💣"; b.BackgroundColor3 = C.off; triggerLoshpedScreen(); resetMines()
-		else
-			mineSafeLeft -= 1; b.Text = "✓"; b.BackgroundColor3 = C.on
-			mineInfo.Text = mineSafeLeft == 0 and "ПОБЕДА!" or ("Мин: 5 | Осталось: " .. mineSafeLeft)
-		end
-	end)
-end
-makeSmallBtn(vMine, "Рестарт", UDim2.fromOffset(74, 20), UDim2.new(1, -74, 0, 1), C.accent).Activated:Connect(resetMines)
-resetMines()
-addHubButton("Mines", "3. Сапёр", 3)
-
--- 4. Крестики-нолики
-local vTTT = makeGameView("TTT")
-local tttInfo = Instance.new("TextLabel")
-tttInfo.Size = UDim2.new(0.65, 0, 0, 22); tttInfo.BackgroundTransparency = 1; tttInfo.Text = "Твой ход: X"
-tttInfo.TextColor3 = WHITE; tttInfo.Font = Enum.Font.GothamBold; tttInfo.TextSize = 11; tttInfo.TextXAlignment = Enum.TextXAlignment.Left; tttInfo.ZIndex = 23; tttInfo.Parent = vTTT
-local tttGrid = Instance.new("Frame"); tttGrid.Size = UDim2.fromOffset(144, 144); tttGrid.Position = UDim2.fromOffset(0, 28); tttGrid.BackgroundTransparency = 1; tttGrid.Parent = vTTT
-local tttGL = Instance.new("UIGridLayout"); tttGL.CellSize = UDim2.fromOffset(44, 44); tttGL.CellPadding = UDim2.fromOffset(5, 5); tttGL.Parent = tttGrid
-local tttState, tttBtns = {}, {}
-local tttWins = { {1,2,3},{4,5,6},{7,8,9},{1,4,7},{2,5,8},{3,6,9},{1,5,9},{3,5,7} }
-local function checkTTT(p)
-	for _, w in ipairs(tttWins) do if tttState[w[1]] == p and tttState[w[2]] == p and tttState[w[3]] == p then return true end end
-	return false
-end
-local function resetTTT()
-	for i = 1, 9 do tttState[i] = nil; tttBtns[i].Text = ""; tttBtns[i].BackgroundColor3 = C.btn end
-	tttInfo.Text = "Твой ход: X"
-end
-for i = 1, 9 do
-	local b = Instance.new("TextButton")
-	b.Text = ""; b.TextColor3 = WHITE; b.Font = Enum.Font.GothamBlack; b.TextSize = 22; b.BackgroundColor3 = C.btn; b.ZIndex = 23; addCorner(b, 7); b.Parent = tttGrid
-	tttBtns[i] = b
-	b.Activated:Connect(function()
-		if tttState[i] then return end
-		tttState[i] = "X"; b.Text = "X"; b.BackgroundColor3 = C.accent
-		if checkTTT("X") then tttInfo.Text = "ТЫ ВЫИГРАЛ!"; return end
-		local empty = {}
-		for k = 1, 9 do if not tttState[k] then empty[#empty + 1] = k end end
-		if #empty == 0 then tttInfo.Text = "НИЧЬЯ!"; return end
-		local ai = empty[math.random(1, #empty)]
-		tttState[ai] = "O"; tttBtns[ai].Text = "O"; tttBtns[ai].BackgroundColor3 = C.off
-		if checkTTT("O") then triggerLoshpedScreen(); resetTTT() end
-	end)
-end
-makeSmallBtn(vTTT, "Рестарт", UDim2.fromOffset(74, 20), UDim2.new(1, -74, 0, 1), C.accent).Activated:Connect(resetTTT)
-addHubButton("TTT", "4. Крестики", 4)
-
--- 5. Кликер
-local vClick = makeGameView("Clicker")
-local clickInfo = Instance.new("TextLabel"); clickInfo.Size = UDim2.new(1, 0, 0, 24); clickInfo.BackgroundTransparency = 1
-clickInfo.Text = "Набей 30 кликов за 10 сек!"; clickInfo.TextColor3 = WHITE; clickInfo.Font = Enum.Font.GothamBold; clickInfo.TextSize = 12; clickInfo.ZIndex = 23; clickInfo.Parent = vClick
-local clickCount, clickActive, clickToken = 0, false, 0
-local clickBtn = makeSmallBtn(vClick, "КЛИКАЙ!", UDim2.fromOffset(170, 80), UDim2.new(0.5, -85, 0.5, -20), C.on); clickBtn.TextSize = 20
-clickBtn.Activated:Connect(function()
-	if not clickActive then
-		clickActive = true; clickCount = 0; clickToken += 1
-		local tk = clickToken
-		task.delay(10, function()
-			if tk == clickToken and clickActive then
-				clickActive = false
-				if clickCount < 30 then triggerLoshpedScreen() end
-				clickInfo.Text = "Набей 30 кликов за 10 сек! (было: " .. clickCount .. ")"
-			end
-		end)
-	end
-	clickCount += 1; clickInfo.Text = "Кликов: " .. clickCount .. " / 30"
-	if clickCount >= 30 then clickActive = false; clickToken += 1; clickInfo.Text = "ПОБЕДА! 30 кликов!" end
-end)
-addHubButton("Clicker", "5. Кликер", 5)
-
--- 6. Реакция
-local vReact = makeGameView("Reaction")
-local reactInfo = Instance.new("TextLabel"); reactInfo.Size = UDim2.new(1, 0, 0, 24); reactInfo.BackgroundTransparency = 1
-reactInfo.Text = "Жми на зелёный (рано = ЛОШПЕД)"; reactInfo.TextColor3 = WHITE; reactInfo.Font = Enum.Font.GothamBold; reactInfo.TextSize = 11; reactInfo.ZIndex = 23; reactInfo.Parent = vReact
-local reactState, reactTime, reactTok = "idle", 0, 0
-local reactBtn = makeSmallBtn(vReact, "СТАРТ", UDim2.fromOffset(190, 90), UDim2.new(0.5, -95, 0.5, -25), C.accent)
-reactBtn.Activated:Connect(function()
-	if reactState == "idle" then
-		reactState = "wait"; reactBtn.Text = "ЖДИ..."; reactBtn.BackgroundColor3 = C.off
-		reactTok += 1; local tk = reactTok
-		task.delay(math.random(15, 40) / 10, function()
-			if tk == reactTok and reactState == "wait" then
-				reactState = "go"; reactTime = os.clock(); reactBtn.Text = "ЖМИ!"; reactBtn.BackgroundColor3 = C.on
-			end
-		end)
-	elseif reactState == "wait" then
-		reactState = "idle"; reactTok += 1; reactBtn.Text = "СТАРТ"; reactBtn.BackgroundColor3 = C.accent; triggerLoshpedScreen()
-	elseif reactState == "go" then
-		local ms = math.floor((os.clock() - reactTime) * 1000)
-		reactState = "idle"; reactBtn.Text = "СТАРТ"; reactBtn.BackgroundColor3 = C.accent
-		reactInfo.Text = "Реакция: " .. ms .. " мс"
-		if ms > 600 then triggerLoshpedScreen() end
-	end
-end)
-addHubButton("Reaction", "6. Реакция", 6)
-
--- 7. Угадай число
-local vGuess = makeGameView("Guess")
-local guessSecret, guessTries = math.random(1, 50), 5
-local guessInfo = Instance.new("TextLabel"); guessInfo.Size = UDim2.new(1, 0, 0, 26); guessInfo.BackgroundTransparency = 1
-guessInfo.Text = "Угадай 1–50 (попыток: 5)"; guessInfo.TextColor3 = WHITE; guessInfo.Font = Enum.Font.GothamBold; guessInfo.TextSize = 12; guessInfo.ZIndex = 23; guessInfo.Parent = vGuess
-local guessBox = Instance.new("TextBox"); guessBox.Size = UDim2.fromOffset(120, 32); guessBox.Position = UDim2.new(0.5, -125, 0, 48)
-guessBox.PlaceholderText = "1–50"; guessBox.Text = ""; guessBox.TextColor3 = WHITE; guessBox.BackgroundColor3 = Color3.fromRGB(34, 37, 46)
-guessBox.Font = Enum.Font.GothamBold; guessBox.TextSize = 14; guessBox.ZIndex = 23; addCorner(guessBox, 7); guessBox.Parent = vGuess
-local function resetGuess() guessSecret = math.random(1, 50); guessTries = 5; guessInfo.Text = "Угадай 1–50 (попыток: 5)"; guessBox.Text = "" end
-makeSmallBtn(vGuess, "Проверить", UDim2.fromOffset(110, 32), UDim2.new(0.5, 5, 0, 48), C.on).Activated:Connect(function()
-	local n = tonumber(guessBox.Text); if not n then return end
-	if n == guessSecret then guessInfo.Text = "УГАДАЛ! (" .. guessSecret .. ")"; resetGuess()
-	else
-		guessTries -= 1
-		if guessTries <= 0 then triggerLoshpedScreen(); resetGuess()
-		else guessInfo.Text = (n < guessSecret and "Больше!" or "Меньше!") .. " Попыток: " .. guessTries end
-	end
-end)
-addHubButton("Guess", "7. Угадай число", 7, resetGuess)
-
 -- 8. КНБ
 local vRPS = makeGameView("RPS")
 local rpsInfo = Instance.new("TextLabel"); rpsInfo.Size = UDim2.new(1, 0, 0, 32); rpsInfo.BackgroundTransparency = 1
@@ -1510,14 +1391,16 @@ for i = 1, 16 do
 		if not memFirst then memFirst = i
 		else
 			local f = memFirst; memFirst = nil
-			if memVals[f] == memVals[i] then
-				memBtns[f].Active = false; b.Active = false; memBtns[f].BackgroundColor3 = C.on; b.BackgroundColor3 = C.on
+			local firstBtn = memBtns[f]
+			if firstBtn and memVals[f] == memVals[i] then
+				firstBtn.Active = false; b.Active = false; firstBtn.BackgroundColor3 = C.on; b.BackgroundColor3 = C.on
 			else
 				memMiss += 1; memInfo.Text = "Ошибок: " .. memMiss .. " / 6"
 				if memMiss >= 6 then triggerLoshpedScreen(); resetMem() return end
 				memLock = true
 				task.delay(0.45, function()
-					if memBtns[f] and b then memBtns[f].Text = "?"; b.Text = "?"; memBtns[f].BackgroundColor3 = C.btn; b.BackgroundColor3 = C.btn end
+					if firstBtn and firstBtn.Parent then firstBtn.Text = "?"; firstBtn.BackgroundColor3 = C.btn end
+					if b and b.Parent then b.Text = "?"; b.BackgroundColor3 = C.btn end
 					memLock = false
 				end)
 			end
@@ -1560,7 +1443,11 @@ local function processKillMessage(raw)
 	if sig == killLogState.LastSig and (now - killLogState.LastT) < 2 then return end
 	killLogState.LastSig = sig; killLogState.LastT = now; triggerMemeAlert(dist)
 end
-pcall(function() TextChatService.MessageReceived:Connect(function(msg) if msg then processKillMessage(msg.Text or "") end end) end)
+pcall(function()
+	TextChatService.MessageReceived:Connect(function(msg)
+		if msg then processKillMessage(msg.Text or "") end
+	end)
+end)
 local watchedLabels = setmetatable({}, { __mode = "k" })
 local function hookKillLabel(lbl)
 	if not lbl:IsA("TextLabel") or watchedLabels[lbl] then return end
@@ -1615,7 +1502,7 @@ local function getTargetPart(character)
 end
 local function getAimTarget()
 	local myRoot = LocalPlayer.Character and LocalPlayer.Character:FindFirstChild("HumanoidRootPart")
-	if not myRoot then return nil end
+	if not myRoot or not Camera then return nil end
 	local center = Vector2.new(Camera.ViewportSize.X / 2, Camera.ViewportSize.Y / 2)
 	local best, bestScore = nil, math.huge
 	for _, player in ipairs(Players:GetPlayers()) do
@@ -1652,7 +1539,7 @@ local function getAimTarget()
 end
 local function getLockedPart()
 	local char = lockedChar
-	if not char or not char.Parent then return nil end
+	if not char or not char.Parent or not Camera then return nil end
 	local owner = Players:GetPlayerFromCharacter(char)
 	if owner and isSameTeam(owner) then return nil end
 	local hum = char:FindFirstChildOfClass("Humanoid")
@@ -1663,7 +1550,7 @@ local function getLockedPart()
 	return part
 end
 
--- ===================== ИСПРАВЛЕННЫЙ NO H/V RECOIL =====================
+-- ===================== NO H/V RECOIL =====================
 local lastCamLook = nil
 local recoilOffset = Vector3.zero
 local function applyNoHVRecoil(safeDt)
@@ -1815,7 +1702,7 @@ local function getScreenBox(model)
 	return Vector2.new(minX, minY), Vector2.new(maxX, maxY)
 end
 local function updateEntity(d, char, color, displayName, isNPC, isWorldProp, hideWhenAimed, maxDist, showBox)
-	local root = getAnchor(char); if not root or not char.Parent then hideData(d) return end
+	local root = getAnchor(char); if not root or not char.Parent or not Camera then hideData(d) return end
 	local dist = (Camera.CFrame.Position - root.Position).Magnitude
 	if dist < MIN_ESP_DIST or (maxDist and dist > maxDist) then hideData(d) return end
 	local rp, onScreen = Camera:WorldToViewportPoint(root.Position)
@@ -1923,8 +1810,13 @@ local function hideAllESP()
 	end
 end
 
-for _, obj in ipairs(NPC_CONTAINER:GetChildren()) do enqueueCandidate(obj) end
-processPendingQueue(60)
+task.defer(function()
+	for _, obj in ipairs(NPC_CONTAINER:GetChildren()) do
+		if isQuitting then return end
+		enqueueCandidate(obj)
+	end
+	processPendingQueue(30)
+end)
 
 local function killSnake()
 	snakeGameOver = true; snakePaused = true; snakeStartBtn.Text = "Старт"; renderSnake(); triggerLoshpedScreen()
@@ -2072,15 +1964,30 @@ local function onStep(dt)
 	else for _, d in pairs(corpseESP) do hideData(d) end end
 end
 
-local stepConn = RunService.RenderStepped:Connect(function(dt) if aimMethod == 1 then onStep(dt) end end)
-RunService:BindToRenderStep("MobileHvHMenu", Enum.RenderPriority.Camera.Value + 1, function(dt) if aimMethod == 2 then onStep(dt) end end)
+local function safeStep(dt)
+	if isQuitting then return end
+	local ok, err = pcall(onStep, dt)
+	if not ok then warn("[MobileHvHMenu] onStep error: " .. tostring(err)) end
+end
+
+local boundRenderStep = false
+pcall(function()
+	RunService:BindToRenderStep("MobileHvHMenu", Enum.RenderPriority.Camera.Value + 1, function(dt)
+		if aimMethod == 2 then safeStep(dt) end
+	end)
+	boundRenderStep = true
+end)
+
+local stepConn = RunService.RenderStepped:Connect(function(dt)
+	if aimMethod == 1 or not boundRenderStep then safeStep(dt) end
+end)
 
 quitBtn.Activated:Connect(function()
 	if isQuitting then return end
 	isQuitting = true; loshpedToken += 1; loshpedScreen.Visible = false; recoilOffset = Vector3.zero
 	snakePaused = true; setAiming(false); isFiring = false
 	applyNoFog(false); applyFullBright(false)
-	pcall(function() RunService:UnbindFromRenderStep("MobileHvHMenu") end)
+	if boundRenderStep then pcall(function() RunService:UnbindFromRenderStep("MobileHvHMenu") end) end
 	if stepConn then stepConn:Disconnect() end
 	if boombox then boombox:Stop(); boombox:Destroy() end
 	for _, map in ipairs({ playerESP, npcESP, containerESP, lootESP, corpseESP }) do
