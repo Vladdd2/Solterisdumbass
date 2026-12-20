@@ -1,6 +1,12 @@
 --[[
-	HvH-меню для телефонов (LocalScript / Executor)
+	HvH-меню для телефонов (LocalScript)
 	Куда класть: StarterPlayer > StarterPlayerScripts
+
+	Что есть:
+	  • кнопка ☰ — открыть/закрыть меню (перетаскивается пальцем)
+	  • кнопка AIM — удерживаешь = целишься (или режим «переключатель»)
+	  • кнопка «Вернуть кнопку AIM на место» во вкладке «Аим»
+	  • пока меню открыто, кнопку AIM можно таскать пальцем (режим редактирования)
 ]]
 
 local Players = game:GetService("Players")
@@ -11,19 +17,9 @@ local TweenService = game:GetService("TweenService")
 local TextChatService = game:GetService("TextChatService")
 
 local LocalPlayer = Players.LocalPlayer
-if not LocalPlayer then
-	Players:GetPropertyChangedSignal("LocalPlayer"):Wait()
-	LocalPlayer = Players.LocalPlayer
-end
-
-local playerGui = LocalPlayer:WaitForChild("PlayerGui", 15) or LocalPlayer:FindFirstChildOfClass("PlayerGui")
-if not playerGui then return end
+local playerGui = LocalPlayer:WaitForChild("PlayerGui")
 
 local Camera = workspace.CurrentCamera
-if not Camera then
-	workspace:GetPropertyChangedSignal("CurrentCamera"):Wait()
-	Camera = workspace.CurrentCamera
-end
 workspace:GetPropertyChangedSignal("CurrentCamera"):Connect(function()
 	Camera = workspace.CurrentCamera or Camera
 end)
@@ -38,8 +34,6 @@ local MAX_WORLD_ENTITIES = 60
 local MAX_WORLD_DIST = 320
 local MAX_BOT_DIST = 1200
 local MIN_ESP_DIST = 3
-local MAX_BOX_WORLD_SIZE = 45
-local MAX_BOX_SCREEN_RATIO = 0.82
 local DWELL_HIDE_SECONDS = 2.0
 local BOX_DWELL_RADIUS = 12
 local CORPSE_DWELL_RADIUS = 10
@@ -103,10 +97,10 @@ local paletteColors = {
 }
 
 local worldKeywords = {
-	Excluded = { "ghost", "barrel", "hitbox", "wasteland pants", "wasteland_pants", "wastelandpants", "nails", "nail", "гвозд" },
+	Excluded = { "ghost", "barrel", "hitbox", "wasteland pants", "wasteland_pants", "wastelandpants" },
 	Bot = { "ocupant", "occupant", "soldier", "sniper", "bandit", "wasteland", "guard", "raider", "bot", "ai", "boss" },
 	Container = { "crate", "chest", "box", "container", "safe", "locker", "bag", "stash", "case", "ящик", "сейф" },
-	Loot = { "ai-2", "ai2", "medkit", "bandage", "mag", "magazine", "ammo", "pill", "morphine", "key", "battery", "scrap", "nails", "nail", "гвозд" },
+	Loot = { "ai-2", "ai2", "medkit", "bandage", "mag", "magazine", "ammo", "pill", "morphine", "key", "battery", "scrap" },
 	Corpse = { "corpse", "dead", "ragdoll", "remains", "труп" },
 }
 
@@ -114,7 +108,7 @@ local knownBotTypes, botShowFilter, botNotifyFilter = {}, {}, {}
 local knownBoxTypes, boxShowFilter = {}, {}
 local knownLootTypes, lootShowFilter = {}, {}
 
--- ===================== МИР =====================
+-- ===================== МИР (туман / яркость) =====================
 local originalLighting = {
 	FogEnd = Lighting.FogEnd,
 	FogStart = Lighting.FogStart,
@@ -178,7 +172,9 @@ local function enforceFullBrightIfNeeded()
 end
 
 Lighting.Changed:Connect(function()
-	if settings.FullBright then enforceFullBrightIfNeeded() end
+	if settings.FullBright then
+		enforceFullBrightIfNeeded()
+	end
 end)
 
 local function getESPColor()
@@ -216,7 +212,7 @@ local function isFilterEnabled(filterMap, key)
 	return v == nil and true or v
 end
 
--- ===================== UI ХЕЛПЕРЫ =====================
+-- ===================== ВСПОМОГАТЕЛЬНОЕ ДЛЯ UI =====================
 local C = {
 	bg = Color3.fromRGB(21, 22, 28),
 	bar = Color3.fromRGB(29, 31, 39),
@@ -311,69 +307,13 @@ screenGui.ResetOnSpawn = false
 screenGui.IgnoreGuiInset = true
 screenGui.DisplayOrder = 50
 screenGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
-
-local function attachGui(gui)
-	local attached = false
-	if type(gethui) == "function" then
-		pcall(function()
-			local hui = gethui()
-			if hui then
-				gui.Parent = hui
-				attached = (gui.Parent == hui)
-			end
-		end)
-	end
-	if not attached then
-		pcall(function()
-			local cg = game:GetService("CoreGui")
-			gui.Parent = cg
-			attached = (gui.Parent == cg)
-		end)
-	end
-	if not attached then
-		gui.Parent = playerGui
-	end
-end
-attachGui(screenGui)
+screenGui.Parent = playerGui
 
 local overlay = Instance.new("Frame")
 overlay.Size = UDim2.fromScale(1, 1)
 overlay.BackgroundTransparency = 1
 overlay.ZIndex = 1
 overlay.Parent = screenGui
-
-local loshpedScreen = Instance.new("Frame")
-loshpedScreen.Size = UDim2.fromScale(1, 1)
-loshpedScreen.BackgroundColor3 = Color3.fromRGB(10, 10, 14)
-loshpedScreen.BackgroundTransparency = 0.08
-loshpedScreen.BorderSizePixel = 0
-loshpedScreen.Visible = false
-loshpedScreen.ZIndex = 200
-loshpedScreen.Parent = screenGui
-
-local loshpedLabel = Instance.new("TextLabel")
-loshpedLabel.Size = UDim2.fromScale(1, 1)
-loshpedLabel.BackgroundTransparency = 1
-loshpedLabel.Text = "ЛОШПЕД"
-loshpedLabel.TextColor3 = Color3.fromRGB(255, 45, 55)
-loshpedLabel.TextStrokeColor3 = WHITE
-loshpedLabel.TextStrokeTransparency = 0
-loshpedLabel.Font = Enum.Font.GothamBlack
-loshpedLabel.TextScaled = true
-loshpedLabel.ZIndex = 201
-loshpedLabel.Parent = loshpedScreen
-
-local loshpedToken = 0
-local function triggerLoshpedScreen()
-	loshpedToken += 1
-	local myToken = loshpedToken
-	loshpedScreen.Visible = true
-	task.delay(5, function()
-		if loshpedToken == myToken and loshpedScreen.Parent then
-			loshpedScreen.Visible = false
-		end
-	end)
-end
 
 local fovCircle = Instance.new("Frame")
 fovCircle.AnchorPoint = Vector2.new(0.5, 0.5)
@@ -384,6 +324,7 @@ addStroke(fovCircle, WHITE, 1.2)
 addCorner(fovCircle, 999)
 fovCircle.Parent = overlay
 
+-- Выпадающее меню фильтров (боты / оповещения / боксы / лут)
 local filterPopup = Instance.new("ScrollingFrame")
 filterPopup.Size = UDim2.fromOffset(220, 175)
 filterPopup.Position = UDim2.new(0.5, -110, 0.5, -87)
@@ -449,6 +390,7 @@ local function openFilterPopup(titleText, knownMap, filterMap)
 	filterPopup.Visible = true
 end
 
+-- ---- Мем за дальний килл ----
 local memePanel = Instance.new("Frame")
 memePanel.Size = UDim2.fromOffset(250, 175)
 memePanel.Position = UDim2.new(0, -270, 1, -190)
@@ -512,6 +454,7 @@ local function triggerMemeAlert(dist)
 	end)
 end
 
+-- ---- Тосты спавна ботов ----
 local toastContainer = Instance.new("Frame")
 toastContainer.Size = UDim2.new(0, 240, 1, -24)
 toastContainer.Position = UDim2.new(1, -252, 0, 12)
@@ -520,7 +463,8 @@ toastContainer.ZIndex = 75
 toastContainer.Parent = screenGui
 
 local function showBotSpawnToast(botName)
-	if not settings.BotSpawnNotify or not isFilterEnabled(botNotifyFilter, botName) then return end
+	if not settings.BotSpawnNotify then return end
+	if not isFilterEnabled(botNotifyFilter, botName) then return end
 	local toast = Instance.new("Frame")
 	toast.Size = UDim2.new(1, 0, 0, 48)
 	toast.Position = UDim2.new(1.35, 0, 0, 0)
@@ -552,10 +496,11 @@ local function showBotSpawnToast(botName)
 			Position = UDim2.new(1.35, 0, 0, 0)
 		})
 		out:Play()
-		out.Completed:Connect(function() if toast.Parent then toast:Destroy() end end)
+		out.Completed:Connect(function() toast:Destroy() end)
 	end)
 end
 
+-- ---- Кнопка меню ----
 local menuBtn = Instance.new("TextButton")
 menuBtn.Size = UDim2.fromOffset(48, 48)
 menuBtn.Position = MENU_BTN_DEFAULT
@@ -571,6 +516,7 @@ addCorner(menuBtn, 24)
 addStroke(menuBtn, C.accent, 2)
 menuBtn.Parent = screenGui
 
+-- ---- Кнопка AIM ----
 local aimBtn = Instance.new("TextButton")
 aimBtn.Size = UDim2.fromOffset(70, 70)
 aimBtn.Position = AIM_BTN_DEFAULT
@@ -587,10 +533,11 @@ addCorner(aimBtn, 35).CornerRadius = UDim.new(0.5, 0)
 local aimStroke = addStroke(aimBtn, WHITE, 2)
 aimBtn.Parent = screenGui
 
+-- ---- Окно меню ----
 local frame = Instance.new("Frame")
 frame.AnchorPoint = Vector2.new(0.5, 0.5)
 frame.Position = UDim2.fromScale(0.5, 0.5)
-frame.Size = UDim2.fromOffset(370, 290)
+frame.Size = UDim2.fromOffset(340, 270)
 frame.BackgroundColor3 = C.bg
 frame.BorderSizePixel = 0
 frame.Active = true
@@ -644,74 +591,63 @@ tabBar.Parent = frame
 
 local tabLayout = Instance.new("UIListLayout")
 tabLayout.FillDirection = Enum.FillDirection.Horizontal
-tabLayout.Padding = UDim.new(0, 3)
+tabLayout.Padding = UDim.new(0, 4)
 tabLayout.SortOrder = Enum.SortOrder.LayoutOrder
 tabLayout.Parent = tabBar
 
 local tabs, tabButtons = {}, {}
-local snakePaused = true
-local activeGameName = "Hub"
-local renderSnake = function() end
 
 local function selectTab(name)
 	for n, content in pairs(tabs) do
 		content.Visible = (n == name)
-		if content:IsA("ScrollingFrame") then content.ScrollingEnabled = true end
+		content.ScrollingEnabled = true
 	end
 	for n, b in pairs(tabButtons) do
 		local on = (n == name)
 		b.BackgroundColor3 = on and C.accent or C.btn
 		b.TextColor3 = on and WHITE or C.dim
 	end
-	if name ~= "Games" or activeGameName ~= "Snake" then
-		snakePaused = true
-	else
-		task.defer(renderSnake)
-	end
 end
 
-local function createTab(name, text, order, isContainer)
+local function createTab(name, text, order)
 	local b = Instance.new("TextButton")
-	b.Size = UDim2.new(1 / 6, -3, 1, 0)
+	b.Size = UDim2.new(0.2, -4, 1, 0)
 	b.LayoutOrder = order
 	b.Text = text
 	b.Font = Enum.Font.GothamBold
-	b.TextSize = 10
+	b.TextSize = 11
 	b.BorderSizePixel = 0
 	b.BackgroundColor3 = C.btn
 	b.TextColor3 = C.dim
 	addCorner(b, 7)
 	b.Parent = tabBar
 
-	local content = Instance.new(isContainer and "Frame" or "ScrollingFrame")
+	local content = Instance.new("ScrollingFrame")
 	content.Size = UDim2.new(1, -16, 1, -76)
 	content.Position = UDim2.new(0, 8, 0, 72)
 	content.BackgroundTransparency = 1
 	content.BorderSizePixel = 0
+	content.ScrollBarThickness = 5
+	content.ScrollBarImageColor3 = Color3.fromRGB(95, 110, 145)
+	content.ScrollingDirection = Enum.ScrollingDirection.Y
+	content.AutomaticCanvasSize = Enum.AutomaticSize.Y
+	content.CanvasSize = UDim2.new()
+	content.ElasticBehavior = Enum.ElasticBehavior.Always
+	content.Active = true
+	content.ScrollingEnabled = true
 	content.Visible = false
 	content.ZIndex = 21
 	content.Parent = frame
 
-	if not isContainer then
-		content.ScrollBarThickness = 5
-		content.ScrollBarImageColor3 = Color3.fromRGB(95, 110, 145)
-		content.ScrollingDirection = Enum.ScrollingDirection.Y
-		content.AutomaticCanvasSize = Enum.AutomaticSize.Y
-		content.CanvasSize = UDim2.new()
-		content.ElasticBehavior = Enum.ElasticBehavior.Always
-		content.Active = true
-		content.ScrollingEnabled = true
+	local layout = Instance.new("UIListLayout")
+	layout.Padding = UDim.new(0, 5)
+	layout.SortOrder = Enum.SortOrder.LayoutOrder
+	layout.Parent = content
 
-		local layout = Instance.new("UIListLayout")
-		layout.Padding = UDim.new(0, 5)
-		layout.SortOrder = Enum.SortOrder.LayoutOrder
-		layout.Parent = content
-
-		local pad = Instance.new("UIPadding")
-		pad.PaddingRight = UDim.new(0, 8)
-		pad.PaddingBottom = UDim.new(0, 18)
-		pad.Parent = content
-	end
+	local pad = Instance.new("UIPadding")
+	pad.PaddingRight = UDim.new(0, 8)
+	pad.PaddingBottom = UDim.new(0, 18)
+	pad.Parent = content
 
 	tabs[name] = content
 	tabButtons[name] = b
@@ -719,12 +655,11 @@ local function createTab(name, text, order, isContainer)
 	return content
 end
 
-local visualTab = createTab("Visual", "Визуал", 1, false)
-local aimTab = createTab("Aim", "Аим", 2, false)
-local worldTab = createTab("World", "Мир", 3, false)
-local musicTab = createTab("Music", "Музыка", 4, false)
-local menuTab = createTab("Menu", "Меню", 5, false)
-local gamesTab = createTab("Games", "Игры", 6, true)
+local visualTab = createTab("Visual", "Визуал", 1)
+local aimTab = createTab("Aim", "Аим", 2)
+local worldTab = createTab("World", "Мир", 3)
+local musicTab = createTab("Music", "Музыка", 4)
+local menuTab = createTab("Menu", "Меню", 5)
 
 local grids = {}
 local function getGrid(tab)
@@ -763,6 +698,7 @@ local function gridButton(tab, text, color)
 end
 
 local toggles = {}
+
 local function refreshToggle(key)
 	local t = toggles[key]
 	if not t then return end
@@ -859,7 +795,7 @@ local function createSlider(tab, text, min, max, current, callback)
 	hit.InputBegan:Connect(function(input)
 		if isPress(input) then
 			activeInput = input
-			if tab:IsA("ScrollingFrame") then tab.ScrollingEnabled = false end
+			tab.ScrollingEnabled = false
 			fromX(input.Position.X)
 		end
 	end)
@@ -873,13 +809,14 @@ local function createSlider(tab, text, min, max, current, callback)
 	local function releaseSlider(input)
 		if input == activeInput then
 			activeInput = nil
-			if tab:IsA("ScrollingFrame") then tab.ScrollingEnabled = true end
+			tab.ScrollingEnabled = true
 		end
 	end
 	UserInputService.InputEnded:Connect(releaseSlider)
 	UserInputService.TouchEnded:Connect(releaseSlider)
 end
--- ===================== AIM + СТРЕЛЬБА =====================
+
+-- ===================== ЛОГИКА КНОПКИ AIM + СТРЕЛЬБЫ =====================
 local lockedChar = nil
 local aimMethod = 1
 local isAiming = false
@@ -887,13 +824,17 @@ local isFiring = false
 local aimInput = nil
 local YELLOW = Color3.fromRGB(255, 215, 60)
 
-local function isEditingAim() return frame.Visible or settings.MoveAim end
+local function isEditingAim()
+	return frame.Visible or settings.MoveAim
+end
+
 local function refreshAimButton()
 	local editing = isEditingAim()
 	aimStroke.Color = editing and YELLOW or WHITE
 	aimBtn.Text = editing and "✥ AIM" or "AIM"
 	aimBtn.Visible = settings.AimBot or settings.MoveAim
 end
+
 local function setAiming(v)
 	isAiming = v
 	aimBtn.BackgroundColor3 = v and C.on or C.off
@@ -902,15 +843,21 @@ end
 aimBtn.InputBegan:Connect(function(input)
 	if not isPress(input) or isEditingAim() then return end
 	aimInput = input
-	if settings.AimToggleMode then setAiming(not isAiming) else setAiming(true) end
+	if settings.AimToggleMode then
+		setAiming(not isAiming)
+	else
+		setAiming(true)
+	end
 end)
 
 UserInputService.InputBegan:Connect(function(input)
-	if frame.Visible or not screenGui then return end
+	if frame.Visible then return end
 	if input.UserInputType == Enum.UserInputType.MouseButton1 then
 		isFiring = true
-	elseif input.UserInputType == Enum.UserInputType.Touch and input.Position.X > screenGui.AbsoluteSize.X * 0.45 then
-		isFiring = true
+	elseif input.UserInputType == Enum.UserInputType.Touch then
+		if input.Position.X > screenGui.AbsoluteSize.X * 0.45 then
+			isFiring = true
+		end
 	end
 end)
 
@@ -929,25 +876,17 @@ UserInputService.TouchEnded:Connect(releaseFire)
 makeDraggable(aimBtn, aimBtn, isEditingAim)
 makeDraggable(menuBtn, menuBtn, nil, function()
 	frame.Visible = not frame.Visible
-	if not frame.Visible then filterPopup.Visible = false; snakePaused = true end
+	if not frame.Visible then filterPopup.Visible = false end
 end)
 makeDraggable(header, frame, nil, nil, uiScale)
 
-closeBtn.Activated:Connect(function()
-	frame.Visible = false; filterPopup.Visible = false; snakePaused = true
-end)
+closeBtn.Activated:Connect(function() frame.Visible = false; filterPopup.Visible = false end)
 
 frame:GetPropertyChangedSignal("Visible"):Connect(function()
 	if frame.Visible then
-		setAiming(false); isFiring = false
-		for _, content in pairs(tabs) do
-			if content:IsA("ScrollingFrame") then content.ScrollingEnabled = true end
-		end
-		if gamesTab.Visible and activeGameName == "Snake" then
-			task.defer(renderSnake)
-		end
-	else
-		snakePaused = true
+		setAiming(false)
+		isFiring = false
+		for _, content in pairs(tabs) do content.ScrollingEnabled = true end
 	end
 	refreshAimButton()
 end)
@@ -968,10 +907,17 @@ createToggle(visualTab, "CorpseESP", "Трупы")
 createToggle(visualTab, "BotSpawnNotify", "Спавн ботов")
 createToggle(visualTab, "LongKillMeme", "Мем килл")
 
-gridButton(visualTab, "Фильтр ботов ▾", C.btn).Activated:Connect(function() openFilterPopup("Боты (ВХ)", knownBotTypes, botShowFilter) end)
-gridButton(visualTab, "Оповещения ▾", C.btn).Activated:Connect(function() openFilterPopup("Оповещения ботов", knownBotTypes, botNotifyFilter) end)
-gridButton(visualTab, "Фильтр боксов ▾", C.btn).Activated:Connect(function() openFilterPopup("Ящики/Боксы", knownBoxTypes, boxShowFilter) end)
-gridButton(visualTab, "Фильтр лута ▾", C.btn).Activated:Connect(function() openFilterPopup("Лут (без ганов)", knownLootTypes, lootShowFilter) end)
+local fBotsBtn = gridButton(visualTab, "Фильтр ботов ▾", C.btn)
+fBotsBtn.Activated:Connect(function() openFilterPopup("Боты (ВХ)", knownBotTypes, botShowFilter) end)
+
+local fNotifyBtn = gridButton(visualTab, "Оповещения ▾", C.btn)
+fNotifyBtn.Activated:Connect(function() openFilterPopup("Оповещения ботов", knownBotTypes, botNotifyFilter) end)
+
+local fBoxBtn = gridButton(visualTab, "Фильтр боксов ▾", C.btn)
+fBoxBtn.Activated:Connect(function() openFilterPopup("Ящики/Боксы", knownBoxTypes, boxShowFilter) end)
+
+local fLootBtn = gridButton(visualTab, "Фильтр лута ▾", C.btn)
+fLootBtn.Activated:Connect(function() openFilterPopup("Лут (без ганов)", knownLootTypes, lootShowFilter) end)
 
 local colorBtn = gridButton(visualTab, "", C.btn)
 local colorStroke = addStroke(colorBtn, WHITE, 2)
@@ -986,20 +932,30 @@ colorBtn.Activated:Connect(function()
 end)
 
 createSlider(visualTab, "Сдвиг оттенка", 0, 360, settings.ESPColorShift, function(v)
-	settings.ESPColorShift = v; colorStroke.Color = getESPColor()
+	settings.ESPColorShift = v
+	colorStroke.Color = getESPColor()
 end)
 createSlider(visualTab, "Дистанция мема (м)", 50, 800, settings.MemeKillDistance, function(v)
 	settings.MemeKillDistance = v
 end)
 
-createToggle(aimTab, "AimBot", "Аимбот", function(on) if not on then setAiming(false) end; refreshAimButton() end)
+-- Аим
+createToggle(aimTab, "AimBot", "Аимбот", function(on)
+	if not on then setAiming(false) end
+	refreshAimButton()
+end)
 createToggle(aimTab, "BotAim", "Аим по ботам")
 createToggle(aimTab, "NoRecoil", "No H/V Recoil")
-createToggle(aimTab, "AimToggleMode", "AIM-свитч", function() setAiming(false) end)
+createToggle(aimTab, "AimToggleMode", "AIM-свитч", function()
+	setAiming(false)
+end)
 createToggle(aimTab, "DrawFOV", "FOV-круг")
 createToggle(aimTab, "AimLock", "Захват цели")
 createToggle(aimTab, "AimNearCrosshair", "Цель: к прицелу")
-createToggle(aimTab, "MoveAim", "Двигать AIM", function() setAiming(false); refreshAimButton() end)
+createToggle(aimTab, "MoveAim", "Двигать AIM", function()
+	setAiming(false)
+	refreshAimButton()
+end)
 
 local partBtn = gridButton(aimTab, "Цель: " .. aimOptions.Parts[aimOptions.PartIndex], C.btn)
 partBtn.Activated:Connect(function()
@@ -1007,14 +963,27 @@ partBtn.Activated:Connect(function()
 	lockedChar = nil
 	partBtn.Text = "Цель: " .. aimOptions.Parts[aimOptions.PartIndex]
 end)
-gridButton(aimTab, "↺ AIM на место", Color3.fromRGB(92, 68, 215)).Activated:Connect(function() aimBtn.Position = AIM_BTN_DEFAULT end)
-createSlider(aimTab, "Радиус FOV", 10, 500, aimOptions.FOV, function(v) aimOptions.FOV = v end)
-createSlider(aimTab, "Плавность (больше = мягче)", 1, 20, aimOptions.Smoothness, function(v) aimOptions.Smoothness = v end)
-createSlider(aimTab, "Сила No H/V Recoil", 1, 10, settings.RecoilStrength, function(v) settings.RecoilStrength = v end)
 
+local resetAimBtn = gridButton(aimTab, "↺ AIM на место", Color3.fromRGB(92, 68, 215))
+resetAimBtn.Activated:Connect(function()
+	aimBtn.Position = AIM_BTN_DEFAULT
+end)
+
+createSlider(aimTab, "Радиус FOV", 10, 500, aimOptions.FOV, function(v)
+	aimOptions.FOV = v
+end)
+createSlider(aimTab, "Плавность (больше = мягче)", 1, 20, aimOptions.Smoothness, function(v)
+	aimOptions.Smoothness = v
+end)
+createSlider(aimTab, "Сила No H/V Recoil", 1, 10, settings.RecoilStrength, function(v)
+	settings.RecoilStrength = v
+end)
+
+-- Мир
 createToggle(worldTab, "NoFog", "Без тумана", applyNoFog)
 createToggle(worldTab, "FullBright", "Фулл Брайт", applyFullBright)
 
+-- Музыка
 local boombox = Instance.new("Sound")
 boombox.Name = "LocalBoombox"
 boombox.Volume = settings.MusicVolume / 10
@@ -1045,405 +1014,71 @@ playBtn.Activated:Connect(function()
 	if not id then return end
 	local asset = "rbxassetid://" .. id
 	if boombox.SoundId ~= asset then
-		boombox.SoundId = asset; boombox:Play(); musicOn = true
+		boombox.SoundId = asset
+		boombox:Play()
+		musicOn = true
 	elseif musicOn then
-		boombox:Pause(); musicOn = false
+		boombox:Pause()
+		musicOn = false
 	else
-		boombox:Resume(); musicOn = true
+		boombox:Resume()
+		musicOn = true
 	end
 	playBtn.BackgroundColor3 = musicOn and C.on or IDLE_BTN
 end)
-createToggle(musicTab, "MusicLooped", "Повтор", function(on) boombox.Looped = on end)
-createSlider(musicTab, "Громкость", 0, 10, settings.MusicVolume, function(v) settings.MusicVolume = v; boombox.Volume = v / 10 end)
-
-gridButton(menuTab, "↺ Кнопка меню", Color3.fromRGB(92, 68, 215)).Activated:Connect(function()
-	menuBtn.Position = MENU_BTN_DEFAULT; frame.Position = UDim2.fromScale(0.5, 0.5)
+createToggle(musicTab, "MusicLooped", "Повтор", function(on)
+	boombox.Looped = on
 end)
-gridButton(menuTab, "↺ Кнопка AIM", Color3.fromRGB(92, 68, 215)).Activated:Connect(function() aimBtn.Position = AIM_BTN_DEFAULT end)
+
+createSlider(musicTab, "Громкость", 0, 10, settings.MusicVolume, function(v)
+	settings.MusicVolume = v
+	boombox.Volume = v / 10
+end)
+
+-- Меню
+local resetMenuBtn = gridButton(menuTab, "↺ Кнопка меню", Color3.fromRGB(92, 68, 215))
+resetMenuBtn.Activated:Connect(function()
+	menuBtn.Position = MENU_BTN_DEFAULT
+	frame.Position = UDim2.fromScale(0.5, 0.5)
+end)
+local resetAimBtn2 = gridButton(menuTab, "↺ Кнопка AIM", Color3.fromRGB(92, 68, 215))
+resetAimBtn2.Activated:Connect(function()
+	aimBtn.Position = AIM_BTN_DEFAULT
+end)
 
 local methodBtn = gridButton(menuTab, "", C.btn)
-local function refreshMethodBtn() methodBtn.Text = "Метод аима: " .. (aimMethod == 1 and "1 (как оригинал)" or "2 (после камеры)") end
+local function refreshMethodBtn()
+	methodBtn.Text = "Метод аима: " .. (aimMethod == 1 and "1 (как оригинал)" or "2 (после камеры)")
+end
 refreshMethodBtn()
-methodBtn.Activated:Connect(function() aimMethod = aimMethod % 2 + 1; refreshMethodBtn() end)
+methodBtn.Activated:Connect(function()
+	aimMethod = aimMethod % 2 + 1
+	refreshMethodBtn()
+end)
 createToggle(menuTab, "AimFPSSmooth", "Плавность по FPS")
 createSlider(menuTab, "Размер кнопки AIM", 50, 110, settings.AimBtnSize, function(v)
-	settings.AimBtnSize = v; aimBtn.Size = UDim2.fromOffset(v, v); clampToScreen(aimBtn)
+	settings.AimBtnSize = v
+	aimBtn.Size = UDim2.fromOffset(v, v)
+	clampToScreen(aimBtn)
 end)
-createSlider(menuTab, "Размер меню, %", 60, 120, settings.MenuScale, function(v) settings.MenuScale = v; uiScale.Scale = v / 100 end)
-
-local quitBtn = gridButton(menuTab, "Quit", Color3.fromRGB(168, 48, 56))
-
--- ===================== ИГРЫ (1–11) =====================
-local gameBar = Instance.new("Frame")
-gameBar.Size = UDim2.new(1, 0, 0, 24)
-gameBar.BackgroundColor3 = C.bar
-gameBar.BorderSizePixel = 0
-gameBar.ZIndex = 22
-addCorner(gameBar, 7)
-gameBar.Parent = gamesTab
-
-local backToGamesBtn = Instance.new("TextButton")
-backToGamesBtn.Size = UDim2.fromOffset(74, 18)
-backToGamesBtn.Position = UDim2.fromOffset(4, 3)
-backToGamesBtn.Text = "← Список"
-backToGamesBtn.TextColor3 = WHITE
-backToGamesBtn.Font = Enum.Font.GothamBold
-backToGamesBtn.TextSize = 10
-backToGamesBtn.BackgroundColor3 = C.btn
-backToGamesBtn.BorderSizePixel = 0
-backToGamesBtn.ZIndex = 23
-backToGamesBtn.Visible = false
-addCorner(backToGamesBtn, 5)
-backToGamesBtn.Parent = gameBar
-
-local gameTitleLbl = Instance.new("TextLabel")
-gameTitleLbl.Size = UDim2.new(1, -86, 1, 0)
-gameTitleLbl.Position = UDim2.fromOffset(82, 0)
-gameTitleLbl.BackgroundTransparency = 1
-gameTitleLbl.Text = "Игры (11)"
-gameTitleLbl.TextColor3 = C.text
-gameTitleLbl.Font = Enum.Font.GothamBold
-gameTitleLbl.TextSize = 11
-gameTitleLbl.TextXAlignment = Enum.TextXAlignment.Left
-gameTitleLbl.ZIndex = 23
-gameTitleLbl.Parent = gameBar
-
-local gameViews = {}
-local gameHub = Instance.new("ScrollingFrame")
-gameHub.Size = UDim2.new(1, 0, 1, -28)
-gameHub.Position = UDim2.fromOffset(0, 28)
-gameHub.BackgroundTransparency = 1
-gameHub.BorderSizePixel = 0
-gameHub.ScrollBarThickness = 4
-gameHub.AutomaticCanvasSize = Enum.AutomaticSize.Y
-gameHub.CanvasSize = UDim2.new()
-gameHub.ZIndex = 22
-gameHub.Parent = gamesTab
-gameViews["Hub"] = gameHub
-
-local hubGrid = Instance.new("UIGridLayout")
-hubGrid.CellSize = UDim2.new(0.5, -4, 0, 29)
-hubGrid.CellPadding = UDim2.fromOffset(6, 5)
-hubGrid.SortOrder = Enum.SortOrder.LayoutOrder
-hubGrid.Parent = gameHub
-
-local function makeGameView(id)
-	local v = Instance.new("Frame")
-	v.Size = UDim2.new(1, 0, 1, -28)
-	v.Position = UDim2.fromOffset(0, 28)
-	v.BackgroundTransparency = 1
-	v.Visible = false
-	v.ZIndex = 22
-	v.Parent = gamesTab
-	gameViews[id] = v
-	return v
-end
-
-local function openGame(id, titleText)
-	activeGameName = id
-	for k, v in pairs(gameViews) do v.Visible = (k == id) end
-	backToGamesBtn.Visible = (id ~= "Hub")
-	gameTitleLbl.Text = titleText
-	if id ~= "Snake" then
-		snakePaused = true
-	else
-		task.defer(renderSnake)
-	end
-end
-backToGamesBtn.Activated:Connect(function() openGame("Hub", "Игры (11)") end)
-
-local function addHubButton(id, labelText, order, onOpen)
-	local b = Instance.new("TextButton")
-	b.LayoutOrder = order; b.Text = labelText; b.TextColor3 = WHITE; b.Font = Enum.Font.GothamBold
-	b.TextSize = 11; b.BackgroundColor3 = C.btn; b.BorderSizePixel = 0; b.ZIndex = 23
-	addCorner(b, 7); b.Parent = gameHub
-	b.Activated:Connect(function() openGame(id, labelText); if onOpen then onOpen() end end)
-	return b
-end
-
-local function makeSmallBtn(parent, txt, size, pos, bg)
-	local b = Instance.new("TextButton")
-	b.Size = size; b.Position = pos; b.Text = txt; b.TextColor3 = WHITE; b.Font = Enum.Font.GothamBold
-	b.TextSize = 12; b.BackgroundColor3 = bg or C.btn; b.BorderSizePixel = 0; b.ZIndex = 24
-	addCorner(b, 6); b.Parent = parent
-	return b
-end
-
--- 1. Змейка
-local snakeView = makeGameView("Snake")
-local SNAKE_COLS, SNAKE_ROWS = 18, 12
-local snakeScoreLbl = Instance.new("TextLabel")
-snakeScoreLbl.Size = UDim2.new(0.55, 0, 0, 22); snakeScoreLbl.BackgroundTransparency = 1
-snakeScoreLbl.Text = "Счёт: 0 | Рекорд: 0"; snakeScoreLbl.TextColor3 = WHITE; snakeScoreLbl.Font = Enum.Font.GothamBold
-snakeScoreLbl.TextSize = 10; snakeScoreLbl.TextXAlignment = Enum.TextXAlignment.Left; snakeScoreLbl.ZIndex = 23; snakeScoreLbl.Parent = snakeView
-local snakeStartBtn = makeSmallBtn(snakeView, "Старт", UDim2.fromOffset(66, 20), UDim2.new(1, -138, 0, 1), C.on)
-local snakeRestartBtn = makeSmallBtn(snakeView, "Рестарт", UDim2.fromOffset(66, 20), UDim2.new(1, -68, 0, 1), C.accent)
-local snakeBoard = Instance.new("Frame")
-snakeBoard.Size = UDim2.new(1, -92, 1, -26); snakeBoard.Position = UDim2.fromOffset(0, 26)
-snakeBoard.BackgroundColor3 = Color3.fromRGB(15, 17, 23); snakeBoard.BorderSizePixel = 0; snakeBoard.ClipsDescendants = true; snakeBoard.ZIndex = 22
-addCorner(snakeBoard, 8); addStroke(snakeBoard, C.line, 1); snakeBoard.Parent = snakeView
-local snakePad = Instance.new("Frame")
-snakePad.Size = UDim2.new(0, 88, 1, -26); snakePad.Position = UDim2.new(1, -88, 0, 26); snakePad.BackgroundTransparency = 1; snakePad.ZIndex = 22; snakePad.Parent = snakeView
-
-local snakeDir, snakeNextDir = Vector2.new(1, 0), Vector2.new(1, 0)
-local snakeBody, snakeFood = {}, Vector2.new(10, 6)
-local snakeScore, snakeBest, snakeGameOver, snakeAcc = 0, 0, false, 0
-local snakeCells = {}
-
-local function setSnakeDir(nx, ny)
-	if snakeGameOver or (nx == -snakeDir.X and ny == -snakeDir.Y) then return end
-	snakeNextDir = Vector2.new(nx, ny)
-end
-makeSmallBtn(snakePad, "▲", UDim2.fromOffset(28, 28), UDim2.fromOffset(30, 8)).Activated:Connect(function() setSnakeDir(0, -1) end)
-makeSmallBtn(snakePad, "▼", UDim2.fromOffset(28, 28), UDim2.fromOffset(30, 70)).Activated:Connect(function() setSnakeDir(0, 1) end)
-makeSmallBtn(snakePad, "◀", UDim2.fromOffset(28, 28), UDim2.fromOffset(0, 39)).Activated:Connect(function() setSnakeDir(-1, 0) end)
-makeSmallBtn(snakePad, "▶", UDim2.fromOffset(28, 28), UDim2.fromOffset(60, 39)).Activated:Connect(function() setSnakeDir(1, 0) end)
-
-local function spawnSnakeFood()
-	for _ = 1, 100 do
-		local fx, fy = math.random(1, SNAKE_COLS), math.random(1, SNAKE_ROWS)
-		local busy = false
-		for _, seg in ipairs(snakeBody) do if seg.X == fx and seg.Y == fy then busy = true break end end
-		if not busy then snakeFood = Vector2.new(fx, fy) return end
-	end
-end
-renderSnake = function()
-	for _, cell in ipairs(snakeCells) do if cell and cell.Parent then cell:Destroy() end end
-	table.clear(snakeCells)
-	local bx, by = snakeBoard.AbsoluteSize.X, snakeBoard.AbsoluteSize.Y
-	if bx < 24 or by < 24 then bx, by = 220, 150 end
-	local cw, ch = bx / SNAKE_COLS, by / SNAKE_ROWS
-	local foodF = Instance.new("Frame")
-	foodF.Size = UDim2.fromOffset(math.max(4, cw - 2), math.max(4, ch - 2))
-	foodF.Position = UDim2.fromOffset((snakeFood.X - 1) * cw + 1, (snakeFood.Y - 1) * ch + 1)
-	foodF.BackgroundColor3 = Color3.fromRGB(255, 75, 85); foodF.BorderSizePixel = 0; foodF.ZIndex = 23; addCorner(foodF, 4); foodF.Parent = snakeBoard
-	snakeCells[#snakeCells + 1] = foodF
-	for i, seg in ipairs(snakeBody) do
-		local f = Instance.new("Frame")
-		f.Size = UDim2.fromOffset(math.max(4, cw - 2), math.max(4, ch - 2))
-		f.Position = UDim2.fromOffset((seg.X - 1) * cw + 1, (seg.Y - 1) * ch + 1)
-		f.BackgroundColor3 = (i == 1) and Color3.fromRGB(115, 255, 145) or Color3.fromRGB(36, 185, 105)
-		f.BorderSizePixel = 0; f.ZIndex = 24; addCorner(f, 4); f.Parent = snakeBoard
-		snakeCells[#snakeCells + 1] = f
-	end
-	snakeScoreLbl.Text = string.format("Счёт: %d | Рекорд: %d%s", snakeScore, snakeBest, snakeGameOver and " [GG]" or "")
-end
-local function resetSnake(startNow)
-	snakeBody = { Vector2.new(6, 6), Vector2.new(5, 6), Vector2.new(4, 6) }
-	snakeDir, snakeNextDir = Vector2.new(1, 0), Vector2.new(1, 0)
-	snakeScore, snakeGameOver, snakeAcc = 0, false, 0
-	snakePaused = not startNow; snakeStartBtn.Text = snakePaused and "Старт" or "Пауза"
-	spawnSnakeFood(); renderSnake()
-end
-snakeStartBtn.Activated:Connect(function()
-	if snakeGameOver then resetSnake(true) return end
-	snakePaused = not snakePaused; snakeStartBtn.Text = snakePaused and "Старт" or "Пауза"
-	if not snakePaused then renderSnake() end
+createSlider(menuTab, "Размер меню, %", 60, 120, settings.MenuScale, function(v)
+	settings.MenuScale = v
+	uiScale.Scale = v / 100
 end)
-snakeRestartBtn.Activated:Connect(function() resetSnake(true) end)
-resetSnake(false)
-addHubButton("Snake", "1. Змейка", 1, function() task.defer(renderSnake) end)
-
--- 2. 2048
-local v2048 = makeGameView("G2048")
-local g2048ScoreLbl = Instance.new("TextLabel")
-g2048ScoreLbl.Size = UDim2.new(0.6, 0, 0, 22); g2048ScoreLbl.BackgroundTransparency = 1
-g2048ScoreLbl.Text = "Счёт: 0"; g2048ScoreLbl.TextColor3 = WHITE; g2048ScoreLbl.Font = Enum.Font.GothamBold
-g2048ScoreLbl.TextSize = 11; g2048ScoreLbl.TextXAlignment = Enum.TextXAlignment.Left; g2048ScoreLbl.ZIndex = 23; g2048ScoreLbl.Parent = v2048
-local g2048Board = Instance.new("Frame")
-g2048Board.Size = UDim2.fromOffset(152, 152); g2048Board.Position = UDim2.fromOffset(0, 26)
-g2048Board.BackgroundColor3 = Color3.fromRGB(35, 38, 48); g2048Board.ZIndex = 22; addCorner(g2048Board, 8); g2048Board.Parent = v2048
-local g2048GridLayout = Instance.new("UIGridLayout")
-g2048GridLayout.CellSize = UDim2.fromOffset(35, 35); g2048GridLayout.CellPadding = UDim2.fromOffset(3, 3); g2048GridLayout.Parent = g2048Board
-local g2048Cells = {}
-for i = 1, 16 do
-	local cell = Instance.new("TextLabel")
-	cell.BackgroundColor3 = Color3.fromRGB(52, 56, 70); cell.TextColor3 = WHITE; cell.Font = Enum.Font.GothamBlack
-	cell.TextSize = 12; cell.Text = ""; cell.ZIndex = 23; addCorner(cell, 5); cell.Parent = g2048Board
-	g2048Cells[i] = cell
-end
-local g2048Data, g2048Score = {}, 0
-local tileColors = {
-	[0] = Color3.fromRGB(52, 56, 70), [2] = Color3.fromRGB(90, 98, 120), [4] = Color3.fromRGB(115, 102, 150),
-	[8] = Color3.fromRGB(235, 145, 55), [16] = Color3.fromRGB(240, 110, 50), [32] = Color3.fromRGB(235, 80, 65),
-	[64] = Color3.fromRGB(220, 50, 75), [128] = Color3.fromRGB(235, 195, 55), [256] = Color3.fromRGB(225, 180, 35),
-	[512] = Color3.fromRGB(60, 185, 120), [1024] = Color3.fromRGB(45, 165, 220), [2048] = Color3.fromRGB(255, 215, 60),
-}
-local function render2048()
-	for r = 1, 4 do for c = 1, 4 do
-		local v = g2048Data[r][c]
-		local lbl = g2048Cells[(r - 1) * 4 + c]
-		lbl.Text = v > 0 and tostring(v) or ""
-		lbl.BackgroundColor3 = tileColors[v] or Color3.fromRGB(165, 65, 235)
-	end end
-	g2048ScoreLbl.Text = "Счёт: " .. g2048Score
-end
-local function spawn2048()
-	local empty = {}
-	for r = 1, 4 do for c = 1, 4 do if g2048Data[r][c] == 0 then empty[#empty + 1] = { r, c } end end end
-	if #empty > 0 then
-		local p = empty[math.random(1, #empty)]
-		g2048Data[p[1]][p[2]] = (math.random(1, 10) == 1) and 4 or 2
-	end
-end
-local function canMove2048()
-	for r = 1, 4 do for c = 1, 4 do
-		if g2048Data[r][c] == 0 then return true end
-		if r < 4 and g2048Data[r][c] == g2048Data[r + 1][c] then return true end
-		if c < 4 and g2048Data[r][c] == g2048Data[r][c + 1] then return true end
-	end end
-	return false
-end
-local function slideLine(line)
-	local vals, res = {}, { 0, 0, 0, 0 }
-	for i = 1, 4 do if line[i] > 0 then vals[#vals + 1] = line[i] end end
-	local w, i = 1, 1
-	while i <= #vals do
-		if i < #vals and vals[i] == vals[i + 1] then
-			res[w] = vals[i] * 2; g2048Score += res[w]; i += 2
-		else res[w] = vals[i]; i += 1 end
-		w += 1
-	end
-	local changed = false
-	for k = 1, 4 do if res[k] ~= line[k] then changed = true break end end
-	return res, changed
-end
-local function reset2048()
-	g2048Score = 0
-	g2048Data = { { 0, 0, 0, 0 }, { 0, 0, 0, 0 }, { 0, 0, 0, 0 }, { 0, 0, 0, 0 } }
-	spawn2048(); spawn2048(); render2048()
-end
-local function move2048(dir)
-	local moved = false
-	if dir == "L" or dir == "R" then
-		for r = 1, 4 do
-			local line = {}
-			for c = 1, 4 do line[c] = (dir == "L") and g2048Data[r][c] or g2048Data[r][5 - c] end
-			local res, ch = slideLine(line); if ch then moved = true end
-			for c = 1, 4 do if dir == "L" then g2048Data[r][c] = res[c] else g2048Data[r][5 - c] = res[c] end end
-		end
-	else
-		for c = 1, 4 do
-			local line = {}
-			for r = 1, 4 do line[r] = (dir == "U") and g2048Data[r][c] or g2048Data[5 - r][c] end
-			local res, ch = slideLine(line); if ch then moved = true end
-			for r = 1, 4 do if dir == "U" then g2048Data[r][c] = res[r] else g2048Data[5 - r][c] = res[r] end end
-		end
-	end
-	if moved then spawn2048(); render2048() end
-	if not canMove2048() then triggerLoshpedScreen(); reset2048() end
-end
-makeSmallBtn(v2048, "Рестарт", UDim2.fromOffset(74, 20), UDim2.new(1, -74, 0, 1), C.accent).Activated:Connect(reset2048)
-local pad2048 = Instance.new("Frame")
-pad2048.Size = UDim2.fromOffset(100, 110); pad2048.Position = UDim2.fromOffset(168, 46); pad2048.BackgroundTransparency = 1; pad2048.Parent = v2048
-makeSmallBtn(pad2048, "▲", UDim2.fromOffset(32, 32), UDim2.fromOffset(34, 0)).Activated:Connect(function() move2048("U") end)
-makeSmallBtn(pad2048, "▼", UDim2.fromOffset(32, 32), UDim2.fromOffset(34, 68)).Activated:Connect(function() move2048("D") end)
-makeSmallBtn(pad2048, "◀", UDim2.fromOffset(32, 32), UDim2.fromOffset(0, 34)).Activated:Connect(function() move2048("L") end)
-makeSmallBtn(pad2048, "▶", UDim2.fromOffset(32, 32), UDim2.fromOffset(68, 34)).Activated:Connect(function() move2048("R") end)
-reset2048()
-addHubButton("G2048", "2. 2048", 2)
-
--- 8. КНБ
-local vRPS = makeGameView("RPS")
-local rpsInfo = Instance.new("TextLabel"); rpsInfo.Size = UDim2.new(1, 0, 0, 32); rpsInfo.BackgroundTransparency = 1
-rpsInfo.Text = "Выбери ход:"; rpsInfo.TextColor3 = WHITE; rpsInfo.Font = Enum.Font.GothamBold; rpsInfo.TextSize = 12; rpsInfo.ZIndex = 23; rpsInfo.Parent = vRPS
-local rpsNames = { "Камень", "Ножницы", "Бумага" }
-for idx, nm in ipairs(rpsNames) do
-	makeSmallBtn(vRPS, nm, UDim2.fromOffset(100, 42), UDim2.new(0, (idx - 1) * 112 + 8, 0, 56), C.accent).Activated:Connect(function()
-		local bot = math.random(1, 3)
-		if idx == bot then rpsInfo.Text = "Ничья! Бот: " .. rpsNames[bot]
-		elseif (idx == 1 and bot == 2) or (idx == 2 and bot == 3) or (idx == 3 and bot == 1) then rpsInfo.Text = "ПОБЕДА! Бот: " .. rpsNames[bot]
-		else rpsInfo.Text = "ПРОИГРАЛ! Бот: " .. rpsNames[bot]; triggerLoshpedScreen() end
-	end)
-end
-addHubButton("RPS", "8. КНБ", 8)
-
--- 9. Математика
-local vMath = makeGameView("Math")
-local mathAns = 0
-local mathInfo = Instance.new("TextLabel"); mathInfo.Size = UDim2.new(1, 0, 0, 28); mathInfo.BackgroundTransparency = 1
-mathInfo.Text = "2 + 2 = ?"; mathInfo.TextColor3 = WHITE; mathInfo.Font = Enum.Font.GothamBlack; mathInfo.TextSize = 16; mathInfo.ZIndex = 23; mathInfo.Parent = vMath
-local mathOptBtns = {}
-local function newMathQ()
-	local a, b = math.random(3, 25), math.random(2, 20)
-	mathAns = a + b; mathInfo.Text = string.format("%d + %d = ?", a, b)
-	local opts = { mathAns, mathAns + math.random(1, 5), mathAns - math.random(1, 4), mathAns + math.random(6, 10) }
-	for i = #opts, 2, -1 do local j = math.random(1, i); opts[i], opts[j] = opts[j], opts[i] end
-	for i = 1, 4 do mathOptBtns[i].Text = tostring(opts[i]); mathOptBtns[i]:SetAttribute("Val", opts[i]) end
-end
-for i = 1, 4 do
-	local b = makeSmallBtn(vMath, "", UDim2.fromOffset(120, 40), UDim2.fromOffset(42 + ((i - 1) % 2) * 136, 48 + math.floor((i - 1) / 2) * 50), C.btn)
-	mathOptBtns[i] = b
-	b.Activated:Connect(function()
-		if b:GetAttribute("Val") == mathAns then newMathQ() else triggerLoshpedScreen(); newMathQ() end
-	end)
-end
-newMathQ()
-addHubButton("Math", "9. Математика", 9, newMathQ)
-
--- 10. Память
-local vMem = makeGameView("Memory")
-local memInfo = Instance.new("TextLabel"); memInfo.Size = UDim2.new(0.65, 0, 0, 22); memInfo.BackgroundTransparency = 1
-memInfo.Text = "Ошибок: 0 / 6"; memInfo.TextColor3 = WHITE; memInfo.Font = Enum.Font.GothamBold; memInfo.TextSize = 11; memInfo.TextXAlignment = Enum.TextXAlignment.Left; memInfo.ZIndex = 23; memInfo.Parent = vMem
-local memGrid = Instance.new("Frame"); memGrid.Size = UDim2.fromOffset(148, 148); memGrid.Position = UDim2.fromOffset(0, 26); memGrid.BackgroundTransparency = 1; memGrid.Parent = vMem
-local memGL = Instance.new("UIGridLayout"); memGL.CellSize = UDim2.fromOffset(34, 34); memGL.CellPadding = UDim2.fromOffset(3, 3); memGL.Parent = memGrid
-local memVals, memBtns, memFirst, memMiss, memLock = {}, {}, nil, 0, false
-local function resetMem()
-	memVals = { 1,1,2,2,3,3,4,4,5,5,6,6,7,7,8,8 }
-	for i = #memVals, 2, -1 do local j = math.random(1, i); memVals[i], memVals[j] = memVals[j], memVals[i] end
-	memFirst, memMiss, memLock = nil, 0, false; memInfo.Text = "Ошибок: 0 / 6"
-	for i = 1, 16 do memBtns[i].Text = "?"; memBtns[i].BackgroundColor3 = C.btn; memBtns[i].Active = true end
-end
-for i = 1, 16 do
-	local b = Instance.new("TextButton")
-	b.Text = "?"; b.TextColor3 = WHITE; b.Font = Enum.Font.GothamBold; b.TextSize = 13; b.BackgroundColor3 = C.btn; b.ZIndex = 23; addCorner(b, 5); b.Parent = memGrid
-	memBtns[i] = b
-	b.Activated:Connect(function()
-		if memLock or not b.Active or i == memFirst then return end
-		b.Text = tostring(memVals[i]); b.BackgroundColor3 = C.accent
-		if not memFirst then memFirst = i
-		else
-			local f = memFirst; memFirst = nil
-			local firstBtn = memBtns[f]
-			if firstBtn and memVals[f] == memVals[i] then
-				firstBtn.Active = false; b.Active = false; firstBtn.BackgroundColor3 = C.on; b.BackgroundColor3 = C.on
-			else
-				memMiss += 1; memInfo.Text = "Ошибок: " .. memMiss .. " / 6"
-				if memMiss >= 6 then triggerLoshpedScreen(); resetMem() return end
-				memLock = true
-				task.delay(0.45, function()
-					if firstBtn and firstBtn.Parent then firstBtn.Text = "?"; firstBtn.BackgroundColor3 = C.btn end
-					if b and b.Parent then b.Text = "?"; b.BackgroundColor3 = C.btn end
-					memLock = false
-				end)
-			end
-		end
-	end)
-end
-makeSmallBtn(vMem, "Рестарт", UDim2.fromOffset(74, 20), UDim2.new(1, -74, 0, 1), C.accent).Activated:Connect(resetMem)
-resetMem()
-addHubButton("Memory", "10. Память", 10)
-
--- 11. Монетка
-local vCoin = makeGameView("Coin")
-local coinInfo = Instance.new("TextLabel"); coinInfo.Size = UDim2.new(1, 0, 0, 32); coinInfo.BackgroundTransparency = 1
-coinInfo.Text = "Угадай сторону монеты:"; coinInfo.TextColor3 = WHITE; coinInfo.Font = Enum.Font.GothamBold; coinInfo.TextSize = 12; coinInfo.ZIndex = 23; coinInfo.Parent = vCoin
-for idx, nm in ipairs({ "Орёл", "Решка" }) do
-	makeSmallBtn(vCoin, nm, UDim2.fromOffset(130, 50), UDim2.fromOffset(30 + (idx - 1) * 150, 58), C.accent).Activated:Connect(function()
-		if math.random(1, 2) == idx then coinInfo.Text = "УГАДАЛ! (" .. nm .. ")" else coinInfo.Text = "МИМО!"; triggerLoshpedScreen() end
-	end)
-end
-addHubButton("Coin", "11. Монетка", 11)
 
 refreshAimButton()
 selectTab("Visual")
 
--- ===================== КИЛЛ-ЛОГ =====================
+-- ===================== КИЛЛ-ЛОГ ПАРСЕР =====================
 local killLogState = { LastSig = "", LastT = 0 }
+
 local function isLocalKiller(killer)
-	local k, n, dn = string.lower(killer or ""), string.lower(LocalPlayer.Name or ""), string.lower(LocalPlayer.DisplayName or "")
+	local k = string.lower(killer or "")
+	local n = string.lower(LocalPlayer.Name or "")
+	local dn = string.lower(LocalPlayer.DisplayName or "")
 	return (n ~= "" and k == n) or (dn ~= "" and k == dn)
 end
+
 local function processKillMessage(raw)
 	if not settings.LongKillMeme or type(raw) ~= "string" or raw == "" then return end
 	local clean = string.gsub(raw, "<[^>]+>", "")
@@ -1454,37 +1089,56 @@ local function processKillMessage(raw)
 	local sig = tostring(victim) .. "|" .. tostring(killer) .. "|" .. tostring(math.floor(dist))
 	local now = os.clock()
 	if sig == killLogState.LastSig and (now - killLogState.LastT) < 2 then return end
-	killLogState.LastSig = sig; killLogState.LastT = now; triggerMemeAlert(dist)
+	killLogState.LastSig = sig
+	killLogState.LastT = now
+	triggerMemeAlert(dist)
 end
+
 pcall(function()
 	TextChatService.MessageReceived:Connect(function(msg)
 		if msg then processKillMessage(msg.Text or "") end
 	end)
 end)
+
 local watchedLabels = setmetatable({}, { __mode = "k" })
 local function hookKillLabel(lbl)
 	if not lbl:IsA("TextLabel") or watchedLabels[lbl] then return end
-	watchedLabels[lbl] = true; processKillMessage(lbl.Text)
-	lbl:GetPropertyChangedSignal("Text"):Connect(function() processKillMessage(lbl.Text) end)
+	watchedLabels[lbl] = true
+	processKillMessage(lbl.Text)
+	lbl:GetPropertyChangedSignal("Text"):Connect(function()
+		processKillMessage(lbl.Text)
+	end)
 end
+
 playerGui.DescendantAdded:Connect(function(desc)
 	if desc:IsA("TextLabel") then
 		local t = string.lower(desc.Text or "")
-		if string.find(t, "killed by", 1, true) or string.find(t, "meters", 1, true) then hookKillLabel(desc) end
+		if string.find(t, "killed by", 1, true) or string.find(t, "meters", 1, true) then
+			hookKillLabel(desc)
+		end
 	end
 end)
 
 -- ===================== ЦЕЛИ / МИРОВОЙ КЭШ =====================
-local npcList, containerList, lootList, corpseList = {}, {}, {}, {}
+local npcList = {}
+local containerList = {}
+local lootList = {}
+local corpseList = {}
 local trackedSet = setmetatable({}, { __mode = "k" })
-local pendingQueue, activeBotSeen, dwellTimers, hiddenPermanent = {}, {}, {}, {}
+local pendingQueue = {}
+local activeBotSeen = {}
+local dwellTimers = {}
+local hiddenPermanent = {}
 
 local function getAnchor(obj)
 	if not obj then return nil end
 	if obj:IsA("BasePart") then return obj end
-	if obj:IsA("Model") then return obj:FindFirstChild("HumanoidRootPart") or obj.PrimaryPart or obj:FindFirstChild("Root") or obj:FindFirstChildWhichIsA("BasePart") end
+	if obj:IsA("Model") then
+		return obj:FindFirstChild("HumanoidRootPart") or obj.PrimaryPart or obj:FindFirstChild("Root") or obj:FindFirstChildWhichIsA("BasePart")
+	end
 	return nil
 end
+
 local function getHealth(model)
 	local hum = model:FindFirstChildOfClass("Humanoid")
 	if hum then return hum.Health, hum.MaxHealth end
@@ -1492,47 +1146,58 @@ local function getHealth(model)
 	if type(hp) == "number" then return hp, (model:GetAttribute("MaxHealth") or 100) end
 	return nil, nil
 end
+
 local function makeSignature(obj, anchor)
 	if not anchor then return tostring(obj) end
 	local p = anchor.Position
 	return string.format("%s_%d_%d_%d", obj.Name, math.floor(p.X / 4), math.floor(p.Y / 4), math.floor(p.Z / 4))
 end
-local function isLootOrPropName(name)
-	return hasKeyword(name, worldKeywords.Excluded) or hasKeyword(name, worldKeywords.Loot) or hasKeyword(name, worldKeywords.Container) or hasKeyword(name, worldKeywords.Corpse)
-end
+
 local function isValidNPC(model)
 	if not model or not model:IsA("Model") then return false end
-	if model == LocalPlayer.Character or Players:GetPlayerFromCharacter(model) or isLootOrPropName(model.Name) then return false end
-	local hum = model:FindFirstChildOfClass("Humanoid")
-	if hum then return hum.Health > 0 and (model:FindFirstChild("HumanoidRootPart") or model.PrimaryPart) ~= nil end
+	if model == LocalPlayer.Character or Players:GetPlayerFromCharacter(model) then return false end
+	if hasKeyword(model.Name, worldKeywords.Excluded) then return false end
 	local hp = select(1, getHealth(model))
 	if hp ~= nil and hp <= 0 then return false end
-	return (model:FindFirstChild("HumanoidRootPart") or model.PrimaryPart) ~= nil and hp ~= nil and hasKeyword(model.Name, worldKeywords.Bot)
+	local root = model:FindFirstChild("HumanoidRootPart") or model.PrimaryPart
+	return root ~= nil and (hp ~= nil or hasKeyword(model.Name, worldKeywords.Bot))
 end
+
 local function getTargetPart(character)
-	if aimOptions.PartIndex == 1 then return character:FindFirstChild("Head") or character.PrimaryPart or character:FindFirstChild("HumanoidRootPart") end
+	if aimOptions.PartIndex == 1 then
+		return character:FindFirstChild("Head") or character.PrimaryPart or character:FindFirstChild("HumanoidRootPart")
+	end
 	return character:FindFirstChild("HumanoidRootPart") or character.PrimaryPart or character:FindFirstChild("Head")
 end
+
 local function getAimTarget()
 	local myRoot = LocalPlayer.Character and LocalPlayer.Character:FindFirstChild("HumanoidRootPart")
-	if not myRoot or not Camera then return nil end
-	local center = Vector2.new(Camera.ViewportSize.X / 2, Camera.ViewportSize.Y / 2)
+	if not myRoot then return nil end
+
+	local viewport = Camera.ViewportSize
+	local center = Vector2.new(viewport.X / 2, viewport.Y / 2)
 	local best, bestScore = nil, math.huge
+
 	for _, player in ipairs(Players:GetPlayers()) do
 		local char = (player ~= LocalPlayer and not isSameTeam(player)) and player.Character
 		if char then
-			local hum, root = char:FindFirstChildOfClass("Humanoid"), char:FindFirstChild("HumanoidRootPart")
+			local hum = char:FindFirstChildOfClass("Humanoid")
+			local root = char:FindFirstChild("HumanoidRootPart")
 			local part = hum and root and hum.Health > 0 and getTargetPart(char)
 			if part then
 				local sp, onScreen = Camera:WorldToViewportPoint(part.Position)
 				local screenDist = (Vector2.new(sp.X, sp.Y) - center).Magnitude
 				if onScreen and screenDist <= aimOptions.FOV then
 					local score = settings.AimNearCrosshair and screenDist or (myRoot.Position - part.Position).Magnitude
-					if score < bestScore then bestScore = score; best = part end
+					if score < bestScore then
+						bestScore = score
+						best = part
+					end
 				end
 			end
 		end
 	end
+
 	if settings.BotAim then
 		for _, bot in ipairs(npcList) do
 			if bot.Parent and isFilterEnabled(botShowFilter, bot.Name) and isValidNPC(bot) then
@@ -1542,64 +1207,78 @@ local function getAimTarget()
 					local screenDist = (Vector2.new(sp.X, sp.Y) - center).Magnitude
 					if onScreen and screenDist <= aimOptions.FOV then
 						local score = settings.AimNearCrosshair and screenDist or (myRoot.Position - part.Position).Magnitude
-						if score < bestScore then bestScore = score; best = part end
+						if score < bestScore then
+							bestScore = score
+							best = part
+						end
 					end
 				end
 			end
 		end
 	end
+
 	return best
 end
+
 local function getLockedPart()
 	local char = lockedChar
-	if not char or not char.Parent or not Camera then return nil end
+	if not char or not char.Parent then return nil end
 	local owner = Players:GetPlayerFromCharacter(char)
 	if owner and isSameTeam(owner) then return nil end
 	local hum = char:FindFirstChildOfClass("Humanoid")
 	if hum and hum.Health <= 0 then return nil end
-	local part = getTargetPart(char); if not part then return nil end
-	local sp = Camera:WorldToViewportPoint(part.Position); if sp.Z <= 0 then return nil end
-	if (Vector2.new(sp.X, sp.Y) - Vector2.new(Camera.ViewportSize.X / 2, Camera.ViewportSize.Y / 2)).Magnitude > aimOptions.FOV * 1.6 then return nil end
+	local part = getTargetPart(char)
+	if not part then return nil end
+	local sp = Camera:WorldToViewportPoint(part.Position)
+	if sp.Z <= 0 then return nil end
+	local viewport = Camera.ViewportSize
+	local d = (Vector2.new(sp.X, sp.Y) - Vector2.new(viewport.X / 2, viewport.Y / 2)).Magnitude
+	if d > aimOptions.FOV * 1.6 then return nil end
 	return part
 end
 
 -- ===================== NO H/V RECOIL =====================
 local lastCamLook = nil
-local recoilOffset = Vector3.zero
 local function applyNoHVRecoil(safeDt)
-	if not settings.NoRecoil or not Camera then lastCamLook = nil; recoilOffset = Vector3.zero return end
+	if not settings.NoRecoil or not Camera then
+		lastCamLook = nil
+		return
+	end
 	local cf = Camera.CFrame
-	local look, pos = cf.LookVector, cf.Position
-	local active = (isFiring or isAiming) and not (settings.AimBot and isAiming)
+	local look = cf.LookVector
+	local active = isFiring or isAiming
+
 	if lastCamLook and active then
+		local right = cf.RightVector
+		local up = cf.UpVector
 		local delta = look - lastCamLook
-		local vKick, hKick = delta:Dot(cf.UpVector), delta:Dot(cf.RightVector)
-		if vKick > 0.004 and vKick < 0.14 then
-			local hClamp = math.abs(hKick) < 0.14 and hKick or 0
-			local factor = math.clamp(settings.RecoilStrength / 10, 0.2, 1.0)
-			recoilOffset += (-cf.UpVector * (vKick * 0.85 * factor)) + (-cf.RightVector * (hClamp * 0.55 * factor))
+		local vKick = delta:Dot(up)
+		local hKick = delta:Dot(right)
+
+		local strength = math.clamp(settings.RecoilStrength / 10, 0.15, 1)
+		local compV, compH = 0, 0
+		if vKick > 0.008 then
+			compV = -math.rad(vKick * 75 * strength) * math.clamp(safeDt * 60, 0.3, 1.8)
+		end
+		if math.abs(hKick) > 0.01 then
+			compH = math.rad(hKick * 65 * strength) * math.clamp(safeDt * 60, 0.3, 1.8)
+		end
+		if compV ~= 0 or compH ~= 0 then
+			local pos = cf.Position
+			local rot = cf - pos
+			Camera.CFrame = CFrame.new(pos) * CFrame.Angles(compV, compH, 0) * rot
+		end
+
+		local char = LocalPlayer.Character
+		local hum = char and char:FindFirstChildOfClass("Humanoid")
+		if hum and hum.CameraOffset.Magnitude > 0.02 then
+			hum.CameraOffset = hum.CameraOffset:Lerp(Vector3.zero, math.clamp(safeDt * 18 * strength, 0, 1))
 		end
 	end
-	if recoilOffset.Magnitude > 0.0005 then
-		local step = recoilOffset:Lerp(Vector3.zero, math.clamp(safeDt * 14, 0, 1))
-		local applied = recoilOffset - step
-		recoilOffset = step
-		local newLook = look + applied
-		if newLook.Magnitude > 0.001 then
-			newLook = newLook.Unit
-			Camera.CFrame = CFrame.lookAt(pos, pos + newLook, Vector3.yAxis)
-			look = newLook
-		end
-	end
-	local char = LocalPlayer.Character
-	local hum = char and char:FindFirstChildOfClass("Humanoid")
-	if hum and hum.CameraOffset.Magnitude > 0.01 then
-		hum.CameraOffset = hum.CameraOffset:Lerp(Vector3.zero, math.clamp(safeDt * 16, 0, 1))
-	end
-	lastCamLook = look
+	lastCamLook = Camera.CFrame.LookVector
 end
 
--- ===================== ESP + СВЕЧЕНИЕ =====================
+-- ===================== ESP + РАБОЧЕЕ СВЕЧЕНИЕ =====================
 local BONES = {
 	{ "Head", "UpperTorso" }, { "UpperTorso", "LowerTorso" },
 	{ "UpperTorso", "LeftUpperArm" }, { "LeftUpperArm", "LeftLowerArm" }, { "LeftLowerArm", "LeftHand" },
@@ -1610,13 +1289,20 @@ local BONES = {
 	{ "Torso", "Left Leg" }, { "Torso", "Right Leg" },
 }
 local MAX_LINES = 14
+
 local highlightsFolder = Instance.new("Folder")
 highlightsFolder.Name = "LocalHighlights"
 pcall(function() highlightsFolder.Parent = game:GetService("CoreGui") end)
 if not highlightsFolder.Parent then highlightsFolder.Parent = playerGui end
 
-local espCounter, highlightBudget = 0, 0
-local function getRainbowColor(offset) return Color3.fromHSV(((os.clock() * 0.65) + (offset or 0)) % 1, 0.9, 1) end
+local espCounter = 0
+local highlightBudget = 0
+
+local function getRainbowColor(offset)
+	local hue = ((os.clock() * 0.65) + (offset or 0)) % 1
+	return Color3.fromHSV(hue, 0.9, 1)
+end
+
 local function isCharacterInvisible(char)
 	if not char or not char.Parent then return false end
 	if char:GetAttribute("Invisible") or char:GetAttribute("GodMode") then return true end
@@ -1624,13 +1310,16 @@ local function isCharacterInvisible(char)
 	for _, desc in ipairs(char:GetDescendants()) do
 		if desc:IsA("BasePart") and desc.Name ~= "HumanoidRootPart" then
 			total += 1
-			if desc.Transparency >= 0.85 or desc.LocalTransparencyModifier >= 0.85 then invisible += 1 end
+			if desc.Transparency >= 0.85 or desc.LocalTransparencyModifier >= 0.85 then
+				invisible += 1
+			end
 		elseif desc:IsA("Decal") or desc:IsA("Texture") then
 			if desc.Transparency >= 0.85 then invisible += 0.5 end
 		end
 	end
 	return total > 0 and (invisible / total) >= 0.65
 end
+
 local function syncHighlight(hl, char, enabled, color)
 	if not hl then return end
 	if not enabled or not char or not char.Parent or highlightBudget >= MAX_HIGHLIGHTS then
@@ -1644,126 +1333,284 @@ local function syncHighlight(hl, char, enabled, color)
 	if hl.OutlineColor ~= color then hl.OutlineColor = color end
 	if not hl.Enabled then hl.Enabled = true end
 end
+
 local function newLine()
-	local line = Instance.new("Frame"); line.BorderSizePixel = 0; line.AnchorPoint = Vector2.new(0.5, 0.5); line.Visible = false; line.Parent = overlay
+	local line = Instance.new("Frame")
+	line.BorderSizePixel = 0
+	line.AnchorPoint = Vector2.new(0.5, 0.5)
+	line.Visible = false
+	line.Parent = overlay
 	return line
 end
+
 local function drawLine(line, a, b, color, thickness)
-	local d = b - a; local len = d.Magnitude
-	if len <= 1 then line.Visible = false return end
+	local d = b - a
+	local len = d.Magnitude
+	if len <= 1 then
+		line.Visible = false
+		return
+	end
 	local mid = (a + b) * 0.5
-	line.BackgroundColor3 = color; line.Position = UDim2.fromOffset(mid.X, mid.Y); line.Size = UDim2.fromOffset(len, thickness)
-	line.Rotation = math.deg(math.atan2(d.Y, d.X)); line.Visible = true
+	line.BackgroundColor3 = color
+	line.Position = UDim2.fromOffset(mid.X, mid.Y)
+	line.Size = UDim2.fromOffset(len, thickness)
+	line.Rotation = math.deg(math.atan2(d.Y, d.X))
+	line.Visible = true
 end
+
 local function createESPData(needHighlight)
 	espCounter += 1
 	local d = { lines = {}, idx = espCounter }
 	d.tracer = newLine()
-	d.label = Instance.new("TextLabel"); d.label.BackgroundTransparency = 1; d.label.TextStrokeTransparency = 0; d.label.TextSize = 13; d.label.Font = Enum.Font.GothamBold; d.label.Size = UDim2.fromOffset(120, 24); d.label.Visible = false; d.label.Parent = overlay
-	d.box = Instance.new("Frame"); d.box.BackgroundTransparency = 1; d.box.BorderSizePixel = 0; d.box.Visible = false; d.boxStroke = addStroke(d.box, WHITE, 1.6)
-	d.boxFill = Instance.new("Frame"); d.boxFill.Size = UDim2.fromScale(1, 1); d.boxFill.BackgroundTransparency = 0.88; d.boxFill.BorderSizePixel = 0; d.boxFill.Parent = d.box; d.box.Parent = overlay
-	d.modLabel = Instance.new("TextLabel"); d.modLabel.BackgroundTransparency = 1; d.modLabel.TextStrokeTransparency = 0; d.modLabel.TextSize = 14; d.modLabel.Font = Enum.Font.GothamBlack; d.modLabel.Text = "MOD"; d.modLabel.Size = UDim2.fromOffset(70, 18); d.modLabel.Visible = false; d.modLabel.Parent = overlay
+
+	d.label = Instance.new("TextLabel")
+	d.label.BackgroundTransparency = 1
+	d.label.TextStrokeTransparency = 0
+	d.label.TextSize = 13
+	d.label.Font = Enum.Font.GothamBold
+	d.label.Size = UDim2.fromOffset(120, 24)
+	d.label.Visible = false
+	d.label.Parent = overlay
+
+	d.box = Instance.new("Frame")
+	d.box.BackgroundTransparency = 1
+	d.box.BorderSizePixel = 0
+	d.box.Visible = false
+	d.boxStroke = addStroke(d.box, WHITE, 1.6)
+	d.boxFill = Instance.new("Frame")
+	d.boxFill.Size = UDim2.fromScale(1, 1)
+	d.boxFill.BackgroundTransparency = 0.88
+	d.boxFill.BorderSizePixel = 0
+	d.boxFill.Parent = d.box
+	d.box.Parent = overlay
+
+	d.modLabel = Instance.new("TextLabel")
+	d.modLabel.BackgroundTransparency = 1
+	d.modLabel.TextStrokeTransparency = 0
+	d.modLabel.TextSize = 14
+	d.modLabel.Font = Enum.Font.GothamBlack
+	d.modLabel.Text = "MOD"
+	d.modLabel.Size = UDim2.fromOffset(70, 18)
+	d.modLabel.Visible = false
+	d.modLabel.Parent = overlay
+
 	if needHighlight then
-		local hl = Instance.new("Highlight"); hl.FillTransparency = 0.45; hl.OutlineTransparency = 0; hl.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop; hl.Enabled = false; hl.Parent = highlightsFolder
+		local hl = Instance.new("Highlight")
+		hl.FillTransparency = 0.45
+		hl.OutlineTransparency = 0
+		hl.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop
+		hl.Enabled = false
+		hl.Parent = highlightsFolder
 		d.highlight = hl
 	end
 	return d
 end
+
 local function hideData(d)
 	if not d then return end
-	d.tracer.Visible = false; d.label.Visible = false; d.box.Visible = false; d.modLabel.Visible = false
-	if d.highlight then if d.highlight.Enabled then d.highlight.Enabled = false end; if d.highlight.Adornee ~= nil then d.highlight.Adornee = nil end end
+	d.tracer.Visible = false
+	d.label.Visible = false
+	d.box.Visible = false
+	d.modLabel.Visible = false
+	if d.highlight then
+		if d.highlight.Enabled then d.highlight.Enabled = false end
+		if d.highlight.Adornee ~= nil then d.highlight.Adornee = nil end
+	end
 	for _, l in ipairs(d.lines) do l.Visible = false end
 end
+
 local function destroyData(d)
 	if not d then return end
-	d.tracer:Destroy(); d.label:Destroy(); d.box:Destroy(); d.modLabel:Destroy()
+	d.tracer:Destroy()
+	d.label:Destroy()
+	d.box:Destroy()
+	d.modLabel:Destroy()
 	if d.highlight then d.highlight:Destroy() end
 	for _, l in ipairs(d.lines) do l:Destroy() end
 end
+
 local function updateSkeleton(char, d, color)
 	local lines = d.lines
-	if not settings.Skeleton then for _, l in ipairs(lines) do l.Visible = false end return end
-	while #lines < MAX_LINES do lines[#lines + 1] = newLine() end
+	if not settings.Skeleton then
+		for _, l in ipairs(lines) do l.Visible = false end
+		return
+	end
+	while #lines < MAX_LINES do
+		lines[#lines + 1] = newLine()
+	end
 	local idx = 1
 	for _, pair in ipairs(BONES) do
 		if idx > #lines then break end
-		local a, b = char:FindFirstChild(pair[1]), char:FindFirstChild(pair[2])
+		local a = char:FindFirstChild(pair[1])
+		local b = char:FindFirstChild(pair[2])
 		if a and b and a:IsA("BasePart") and b:IsA("BasePart") then
 			local sa, onA = Camera:WorldToViewportPoint(a.Position)
 			local sb, onB = Camera:WorldToViewportPoint(b.Position)
-			if sa.Z > 0 and sb.Z > 0 and (onA or onB) then drawLine(lines[idx], Vector2.new(sa.X, sa.Y), Vector2.new(sb.X, sb.Y), color, 1.6); idx += 1 end
+			if sa.Z > 0 and sb.Z > 0 and (onA or onB) then
+				drawLine(lines[idx], Vector2.new(sa.X, sa.Y), Vector2.new(sb.X, sb.Y), color, 1.6)
+				idx += 1
+			end
 		end
 	end
 	for i = idx, #lines do lines[i].Visible = false end
 end
+
 local SIGNS = { -1, 1 }
+
 local function getScreenBox(model)
 	local cf, size
-	if model:IsA("Model") then local ok, c, s = pcall(function() return model:GetBoundingBox() end); if ok and c then cf, size = c, s end
-	elseif model:IsA("BasePart") then cf, size = model.CFrame, model.Size end
-	if not cf or not size or math.max(size.X, size.Y, size.Z) > MAX_BOX_WORLD_SIZE then return nil end
+	if model:IsA("Model") then
+		local ok, c, s = pcall(function() return model:GetBoundingBox() end)
+		if ok and c then cf, size = c, s end
+	elseif model:IsA("BasePart") then
+		cf, size = model.CFrame, model.Size
+	end
+	if not cf or not size then return nil end
 	local hx, hy, hz = size.X / 2, size.Y / 2, size.Z / 2
-	local minX, minY, maxX, maxY, any = math.huge, math.huge, -math.huge, -math.huge, false
-	for _, sx in ipairs(SIGNS) do for _, sy in ipairs(SIGNS) do for _, sz in ipairs(SIGNS) do
-		local p, on = Camera:WorldToViewportPoint(cf * Vector3.new(hx * sx, hy * sy, hz * sz))
-		if on or p.Z > 0 then if on then any = true end; minX, minY = math.min(minX, p.X), math.min(minY, p.Y); maxX, maxY = math.max(maxX, p.X), math.max(maxY, p.Y) end
-	end end end
+	local minX, minY, maxX, maxY = math.huge, math.huge, -math.huge, -math.huge
+	local any = false
+	for _, sx in ipairs(SIGNS) do
+		for _, sy in ipairs(SIGNS) do
+			for _, sz in ipairs(SIGNS) do
+				local p, on = Camera:WorldToViewportPoint(cf * Vector3.new(hx * sx, hy * sy, hz * sz))
+				if on or p.Z > 0 then
+					if on then any = true end
+					minX, minY = math.min(minX, p.X), math.min(minY, p.Y)
+					maxX, maxY = math.max(maxX, p.X), math.max(maxY, p.Y)
+				end
+			end
+		end
+	end
 	if not any or maxX <= minX or maxY <= minY then return nil end
-	local vs = Camera.ViewportSize
-	if (maxX - minX) > vs.X * MAX_BOX_SCREEN_RATIO or (maxY - minY) > vs.Y * MAX_BOX_SCREEN_RATIO then return nil end
 	return Vector2.new(minX, minY), Vector2.new(maxX, maxY)
 end
+
 local function updateEntity(d, char, color, displayName, isNPC, isWorldProp, hideWhenAimed, maxDist, showBox)
-	local root = getAnchor(char); if not root or not char.Parent or not Camera then hideData(d) return end
-	local dist = (Camera.CFrame.Position - root.Position).Magnitude
-	if dist < MIN_ESP_DIST or (maxDist and dist > maxDist) then hideData(d) return end
+	local root = getAnchor(char)
+	if not root or not char.Parent then
+		hideData(d)
+		return
+	end
+
+	local camPos = Camera.CFrame.Position
+	local dist = (camPos - root.Position).Magnitude
+	if dist < MIN_ESP_DIST or (maxDist and dist > maxDist) then
+		hideData(d)
+		return
+	end
+
 	local rp, onScreen = Camera:WorldToViewportPoint(root.Position)
 	local tl, br = nil, nil
-	if onScreen and (showBox or not isWorldProp) then tl, br = getScreenBox(char) end
+	if onScreen and (showBox or not isWorldProp) then
+		tl, br = getScreenBox(char)
+	end
+
 	if hideWhenAimed and onScreen then
 		local center = Vector2.new(Camera.ViewportSize.X * 0.5, Camera.ViewportSize.Y * 0.5)
 		local half = isWorldProp and 28 or 0
 		if tl and br then
-			if center.X >= tl.X - 6 and center.X <= br.X + 6 and center.Y >= tl.Y - 6 and center.Y <= br.Y + 6 then hideData(d) return end
-		elseif math.abs(rp.X - center.X) <= half and math.abs(rp.Y - center.Y) <= half then hideData(d) return end
+			if center.X >= tl.X - 6 and center.X <= br.X + 6 and center.Y >= tl.Y - 6 and center.Y <= br.Y + 6 then
+				hideData(d)
+				return
+			end
+		elseif math.abs(rp.X - center.X) <= half and math.abs(rp.Y - center.Y) <= half then
+			hideData(d)
+			return
+		end
 	end
+
 	local isInvis = false
 	if settings.AdminCheck and not isNPC and not isWorldProp then
 		local now = os.clock()
-		if now - (d.invisT or 0) > 0.5 then d.invisT = now; d.invis = isCharacterInvisible(char) end
+		if now - (d.invisT or 0) > 0.5 then
+			d.invisT = now
+			d.invis = isCharacterInvisible(char)
+		end
 		isInvis = d.invis == true
 	end
 	if isInvis then color = getRainbowColor(d.idx * 0.17) end
-	d.tracer.BackgroundColor3 = color; d.label.TextColor3 = color; d.boxStroke.Color = color; d.boxFill.BackgroundColor3 = color
-	if d.highlight then syncHighlight(d.highlight, char, settings.Chams and not isWorldProp and char:IsA("Model"), color) end
-	if not isWorldProp then updateSkeleton(char, d, color) end
-	if settings.ESP and tl then d.box.Position = UDim2.fromOffset(tl.X, tl.Y); d.box.Size = UDim2.fromOffset(br.X - tl.X, br.Y - tl.Y); d.box.Visible = true else d.box.Visible = false end
+
+	d.tracer.BackgroundColor3 = color
+	d.label.TextColor3 = color
+	d.boxStroke.Color = color
+	d.boxFill.BackgroundColor3 = color
+
+	if d.highlight then
+		syncHighlight(d.highlight, char, settings.Chams and not isWorldProp and char:IsA("Model"), color)
+	end
+	if not isWorldProp then
+		updateSkeleton(char, d, color)
+	end
+
+	if settings.ESP and tl then
+		d.box.Position = UDim2.fromOffset(tl.X, tl.Y)
+		d.box.Size = UDim2.fromOffset(br.X - tl.X, br.Y - tl.Y)
+		d.box.Visible = true
+	else
+		d.box.Visible = false
+	end
+
 	if isInvis and onScreen then
 		d.modLabel.TextColor3 = getRainbowColor(d.idx * 0.25)
 		d.modLabel.Position = UDim2.fromOffset(tl and ((tl.X + br.X) * 0.5 - 35) or (rp.X - 35), tl and (tl.Y - 46) or (rp.Y - 56))
 		d.modLabel.Visible = true
-	else d.modLabel.Visible = false end
+	else
+		d.modLabel.Visible = false
+	end
+
 	if onScreen and (settings.Tracers or settings.Names or settings.Distance) then
-		if settings.Tracers and not isWorldProp then drawLine(d.tracer, Vector2.new(Camera.ViewportSize.X / 2, Camera.ViewportSize.Y), Vector2.new(rp.X, rp.Y), color, 1.5) else d.tracer.Visible = false end
+		if settings.Tracers and not isWorldProp then
+			local vs = Camera.ViewportSize
+			drawLine(d.tracer, Vector2.new(vs.X / 2, vs.Y), Vector2.new(rp.X, rp.Y), color, 1.5)
+		else
+			d.tracer.Visible = false
+		end
+
 		if settings.Names or settings.Distance then
-			local text = (settings.Names or isNPC or isWorldProp) and displayName or ""
-			if settings.Distance then text = (text ~= "" and text .. "\n" or "") .. "[" .. math.floor(dist) .. "m]" end
-			d.label.Text = text; d.label.Position = UDim2.fromOffset(tl and ((tl.X + br.X) * 0.5 - 60) or (rp.X - 60), tl and (tl.Y - 26) or (rp.Y - 35)); d.label.Visible = true
-		else d.label.Visible = false end
-	else d.tracer.Visible = false; d.label.Visible = false end
+			local text = ""
+			if settings.Names or isNPC or isWorldProp then text = displayName end
+			if settings.Distance then
+				text = (text ~= "" and text .. "\n" or "") .. "[" .. math.floor(dist) .. "m]"
+			end
+			local lx = tl and ((tl.X + br.X) * 0.5 - 60) or (rp.X - 60)
+			local ly = tl and (tl.Y - 26) or (rp.Y - 35)
+			d.label.Text = text
+			d.label.Position = UDim2.fromOffset(lx, ly)
+			d.label.Visible = true
+		else
+			d.label.Visible = false
+		end
+	else
+		d.tracer.Visible = false
+		d.label.Visible = false
+	end
 end
 
 -- ===================== ГЛАВНЫЙ ЦИКЛ =====================
-local playerESP, npcESP, containerESP, lootESP, corpseESP, sigByObj = {}, {}, {}, {}, {}, {}
-local visualsWereOn, lastLightApply, lastWorldScan, isQuitting = false, 0, 0, false
+local playerESP = {}
+local npcESP = {}
+local containerESP = {}
+local lootESP = {}
+local corpseESP = {}
+local sigByObj = {}
+local visualsWereOn = false
+local lastLightApply = 0
+local lastWorldScan = 0
 
-Players.PlayerRemoving:Connect(function(player) destroyData(playerESP[player]); playerESP[player] = nil end)
+Players.PlayerRemoving:Connect(function(player)
+	destroyData(playerESP[player])
+	playerESP[player] = nil
+end)
+
 workspace.DescendantRemoving:Connect(function(obj)
-	if isQuitting then return end
 	local sig = sigByObj[obj]
-	if sig then hiddenPermanent[sig] = nil; dwellTimers[sig] = nil; sigByObj[obj] = nil end
-	trackedSet[obj] = nil; activeBotSeen[obj] = nil
+	if sig then
+		hiddenPermanent[sig] = nil
+		dwellTimers[sig] = nil
+		sigByObj[obj] = nil
+	end
+	trackedSet[obj] = nil
+	activeBotSeen[obj] = nil
 	if npcESP[obj] then destroyData(npcESP[obj]); npcESP[obj] = nil end
 	if containerESP[obj] then destroyData(containerESP[obj]); containerESP[obj] = nil end
 	if lootESP[obj] then destroyData(lootESP[obj]); lootESP[obj] = nil end
@@ -1771,36 +1618,53 @@ workspace.DescendantRemoving:Connect(function(obj)
 end)
 
 local function enqueueCandidate(obj)
-	if isQuitting or not obj or trackedSet[obj] then return end
+	if not obj or trackedSet[obj] then return end
 	if not (obj:IsA("Model") or obj:IsA("BasePart")) then return end
 	if LocalPlayer.Character and (obj == LocalPlayer.Character or obj:IsDescendantOf(LocalPlayer.Character)) then return end
 	if Players:GetPlayerFromCharacter(obj) or hasKeyword(obj.Name, worldKeywords.Excluded) then return end
-	trackedSet[obj] = true; pendingQueue[#pendingQueue + 1] = obj
+	trackedSet[obj] = true
+	pendingQueue[#pendingQueue + 1] = obj
 end
+
 workspace.DescendantAdded:Connect(function(obj)
-	if not isQuitting and (obj:IsA("Model") or obj:IsA("BasePart")) then enqueueCandidate(obj) end
+	if obj:IsA("Model") or obj:IsA("BasePart") then
+		enqueueCandidate(obj)
+	end
 end)
 
 local function processPendingQueue(budget)
 	local processed = 0
 	while #pendingQueue > 0 and processed < budget do
-		local obj = table.remove(pendingQueue); processed += 1
+		local obj = table.remove(pendingQueue)
+		processed += 1
 		if obj and obj.Parent then
 			local anchor = getAnchor(obj)
 			if anchor then
-				sigByObj[obj] = makeSignature(obj, anchor)
+				local sig = makeSignature(obj, anchor)
+				sigByObj[obj] = sig
 				local hp = obj:IsA("Model") and select(1, getHealth(obj)) or nil
+
 				if obj:IsA("Model") and (hp ~= nil and hp <= 0 or hasKeyword(obj.Name, worldKeywords.Corpse)) then
 					if not isIgnoredCorpseBody(obj.Name) and #corpseList < MAX_WORLD_ENTITIES then
-						corpseList[#corpseList + 1] = obj; if not corpseESP[obj] then corpseESP[obj] = createESPData(false) end
+						corpseList[#corpseList + 1] = obj
+						if not corpseESP[obj] then corpseESP[obj] = createESPData(false) end
 					end
 				elseif hasKeyword(obj.Name, worldKeywords.Container) and #containerList < MAX_WORLD_ENTITIES then
-					knownBoxTypes[obj.Name] = true; containerList[#containerList + 1] = obj; if not containerESP[obj] then containerESP[obj] = createESPData(false) end
+					knownBoxTypes[obj.Name] = true
+					containerList[#containerList + 1] = obj
+					if not containerESP[obj] then containerESP[obj] = createESPData(false) end
 				elseif hasKeyword(obj.Name, worldKeywords.Loot) and #lootList < MAX_WORLD_ENTITIES then
-					knownLootTypes[obj.Name] = true; lootList[#lootList + 1] = obj; if not lootESP[obj] then lootESP[obj] = createESPData(false) end
+					knownLootTypes[obj.Name] = true
+					lootList[#lootList + 1] = obj
+					if not lootESP[obj] then lootESP[obj] = createESPData(false) end
 				elseif isValidNPC(obj) and #npcList < MAX_WORLD_ENTITIES then
-					knownBotTypes[obj.Name] = true; npcList[#npcList + 1] = obj; if not npcESP[obj] then npcESP[obj] = createESPData(true) end
-					if not activeBotSeen[obj] then activeBotSeen[obj] = true; showBotSpawnToast(obj.Name) end
+					knownBotTypes[obj.Name] = true
+					npcList[#npcList + 1] = obj
+					if not npcESP[obj] then npcESP[obj] = createESPData(true) end
+					if not activeBotSeen[obj] then
+						activeBotSeen[obj] = true
+						showBotSpawnToast(obj.Name)
+					end
 				end
 			end
 		end
@@ -1811,49 +1675,34 @@ local function pruneList(list, map, validator)
 	local write = 1
 	for i = 1, #list do
 		local obj = list[i]
-		if obj and obj.Parent and (not validator or validator(obj)) then list[write] = obj; write += 1
-		elseif map[obj] then destroyData(map[obj]); map[obj] = nil end
+		if obj and obj.Parent and (not validator or validator(obj)) then
+			list[write] = obj
+			write += 1
+		elseif map[obj] then
+			destroyData(map[obj])
+			map[obj] = nil
+		end
 	end
 	for i = write, #list do list[i] = nil end
 end
 
 local function hideAllESP()
-	for _, map in ipairs({ playerESP, npcESP, containerESP, lootESP, corpseESP }) do
-		for _, d in pairs(map) do hideData(d) end
-	end
+	for _, d in pairs(playerESP) do hideData(d) end
+	for _, d in pairs(npcESP) do hideData(d) end
+	for _, d in pairs(containerESP) do hideData(d) end
+	for _, d in pairs(lootESP) do hideData(d) end
+	for _, d in pairs(corpseESP) do hideData(d) end
 end
 
-task.defer(function()
-	for _, obj in ipairs(NPC_CONTAINER:GetChildren()) do
-		if isQuitting then return end
-		enqueueCandidate(obj)
-	end
-	processPendingQueue(30)
-end)
-
-local function killSnake()
-	snakeGameOver = true; snakePaused = true; snakeStartBtn.Text = "Старт"; renderSnake(); triggerLoshpedScreen()
+for _, obj in ipairs(NPC_CONTAINER:GetChildren()) do
+	enqueueCandidate(obj)
 end
-local function stepSnake(safeDt)
-	if isQuitting or not frame.Visible or not gamesTab.Visible or activeGameName ~= "Snake" or snakePaused or snakeGameOver then return end
-	snakeAcc += safeDt
-	if snakeAcc < 0.16 then return end
-	snakeAcc = 0; snakeDir = snakeNextDir
-	local head = snakeBody[1]; local nx, ny = head.X + snakeDir.X, head.Y + snakeDir.Y
-	if nx < 1 or nx > SNAKE_COLS or ny < 1 or ny > SNAKE_ROWS then killSnake() return end
-	local nextHead = Vector2.new(nx, ny)
-	for i = 1, #snakeBody do if snakeBody[i] == nextHead then killSnake() return end end
-	table.insert(snakeBody, 1, nextHead)
-	if nextHead == snakeFood then snakeScore += 1; if snakeScore > snakeBest then snakeBest = snakeScore end; spawnSnakeFood()
-	else table.remove(snakeBody) end
-	renderSnake()
-end
+processPendingQueue(60)
 
 local function onStep(dt)
-	if isQuitting or not Camera then return end
+	if not Camera then return end
 	local safeDt = math.clamp(dt or 1 / 60, 0, 0.1)
 	local spikeFrame = (dt or 0) > 0.12
-	stepSnake(safeDt)
 
 	local nowL = os.clock()
 	if nowL - lastLightApply > 0.6 then
@@ -1861,7 +1710,11 @@ local function onStep(dt)
 		if settings.NoFog then applyNoFog(true) end
 		if settings.FullBright then enforceFullBrightIfNeeded() end
 	end
-	if not spikeFrame and #pendingQueue > 0 then processPendingQueue(12) end
+
+	if not spikeFrame and #pendingQueue > 0 then
+		processPendingQueue(12)
+	end
+
 	if nowL - lastWorldScan >= NPC_SCAN_INTERVAL then
 		lastWorldScan = nowL
 		pruneList(npcList, npcESP, isValidNPC)
@@ -1879,23 +1732,35 @@ local function onStep(dt)
 					local anchor = getAnchor(cnt)
 					if anchor and (myPos - anchor.Position).Magnitude <= BOX_DWELL_RADIUS then
 						dwellTimers[sig] = (dwellTimers[sig] or 0) + safeDt
-						if dwellTimers[sig] >= DWELL_HIDE_SECONDS then hiddenPermanent[sig] = true end
+						if dwellTimers[sig] >= DWELL_HIDE_SECONDS then
+							hiddenPermanent[sig] = true
+						end
 					end
 				end
 			end
 		end
 	end
 
-	fovCircle.Size = UDim2.fromOffset(aimOptions.FOV * 2, aimOptions.FOV * 2)
-	fovCircle.Visible = settings.DrawFOV
+	if settings.DrawFOV then
+		fovCircle.Size = UDim2.fromOffset(aimOptions.FOV * 2, aimOptions.FOV * 2)
+		fovCircle.Visible = true
+	else
+		fovCircle.Visible = false
+	end
 
 	if settings.AimBot and isAiming then
 		local target = settings.AimLock and getLockedPart() or nil
-		if not target then target = getAimTarget(); lockedChar = (settings.AimLock and target) and target.Parent or nil end
+		if not target then
+			target = getAimTarget()
+			lockedChar = (settings.AimLock and target) and target.Parent or nil
+		end
 		if target then
+			local goal = CFrame.new(Camera.CFrame.Position, target.Position)
 			local alpha = math.clamp(1 / math.max(1, aimOptions.Smoothness), 0.05, 1)
-			if settings.AimFPSSmooth then alpha = 1 - (1 - alpha) ^ (safeDt * 60) end
-			Camera.CFrame = Camera.CFrame:Lerp(CFrame.new(Camera.CFrame.Position, target.Position), alpha)
+			if settings.AimFPSSmooth then
+				alpha = 1 - (1 - alpha) ^ (safeDt * 60)
+			end
+			Camera.CFrame = Camera.CFrame:Lerp(goal, alpha)
 		end
 	else
 		lockedChar = nil
@@ -1906,19 +1771,33 @@ local function onStep(dt)
 	local visualsOn = settings.ESP or settings.Chams or settings.AdminCheck or settings.Skeleton
 		or settings.Tracers or settings.Names or settings.Distance
 		or settings.MobESP or settings.ContainerESP or settings.LootESP or settings.CorpseESP
+
 	if not visualsOn then
-		if visualsWereOn then hideAllESP(); visualsWereOn = false end
+		if visualsWereOn then
+			hideAllESP()
+			visualsWereOn = false
+		end
 		return
 	end
-	visualsWereOn = true; highlightBudget = 0
+	visualsWereOn = true
+	highlightBudget = 0
+
 	local color = getESPColor()
 
 	for _, player in ipairs(Players:GetPlayers()) do
 		if player ~= LocalPlayer then
-			local d = playerESP[player]; if not d then d = createESPData(true); playerESP[player] = d end
+			local d = playerESP[player]
+			if not d then
+				d = createESPData(true)
+				playerESP[player] = d
+			end
 			local char = not isSameTeam(player) and player.Character or nil
 			local hum = char and char:FindFirstChildOfClass("Humanoid")
-			if char and hum and hum.Health > 0 then updateEntity(d, char, color, player.Name, false, false, false, nil, true) else hideData(d) end
+			if char and hum and hum.Health > 0 then
+				updateEntity(d, char, color, player.Name, false, false, false, nil, true)
+			else
+				hideData(d)
+			end
 		end
 	end
 
@@ -1929,83 +1808,72 @@ local function onStep(dt)
 			if d then
 				if npc.Parent and isFilterEnabled(botShowFilter, npc.Name) and isValidNPC(npc) then
 					updateEntity(d, npc, npcColor, "[BOT] " .. npc.Name, true, false, false, MAX_BOT_DIST, true)
-				else hideData(d) end
+				else
+					hideData(d)
+				end
 			end
 		end
-	else for _, d in pairs(npcESP) do hideData(d) end end
+	else
+		for _, d in pairs(npcESP) do hideData(d) end
+	end
 
 	if settings.ContainerESP then
 		local boxColor = Color3.fromRGB(45, 230, 255)
 		for _, cnt in ipairs(containerList) do
-			local d = containerESP[cnt]; local sig = sigByObj[cnt] or tostring(cnt)
-			if d then
-				if cnt.Parent and not hiddenPermanent[sig] and isFilterEnabled(boxShowFilter, cnt.Name) then
-					updateEntity(d, cnt, boxColor, "[BOX] " .. cnt.Name, false, true, true, MAX_WORLD_DIST, true)
-				else hideData(d) end
+			local d = containerESP[cnt]
+			local sig = sigByObj[cnt] or tostring(cnt)
+			if d and cnt.Parent and not hiddenPermanent[sig] and isFilterEnabled(boxShowFilter, cnt.Name) then
+				updateEntity(d, cnt, boxColor, "[BOX] " .. cnt.Name, false, true, true, MAX_WORLD_DIST, true)
+			else
+				hideData(d)
 			end
 		end
-	else for _, d in pairs(containerESP) do hideData(d) end end
+	else
+		for _, d in pairs(containerESP) do hideData(d) end
+	end
 
 	if settings.LootESP then
 		local lootColor = Color3.fromRGB(95, 255, 115)
 		for _, item in ipairs(lootList) do
 			local d = lootESP[item]
-			if d then
-				if item.Parent and isFilterEnabled(lootShowFilter, item.Name) then
-					updateEntity(d, item, lootColor, "[LOOT] " .. item.Name, false, true, false, MAX_WORLD_DIST, false)
-				else hideData(d) end
+			if d and item.Parent and isFilterEnabled(lootShowFilter, item.Name) then
+				updateEntity(d, item, lootColor, "[LOOT] " .. item.Name, false, true, false, MAX_WORLD_DIST, false)
+			else
+				hideData(d)
 			end
 		end
-	else for _, d in pairs(lootESP) do hideData(d) end end
+	else
+		for _, d in pairs(lootESP) do hideData(d) end
+	end
 
 	if settings.CorpseESP then
 		local corpseColor = Color3.fromRGB(130, 105, 255)
 		for _, cp in ipairs(corpseList) do
-			local d = corpseESP[cp]; local sig = sigByObj[cp] or tostring(cp)
-			if d then
-				if cp.Parent and not hiddenPermanent[sig] and not isIgnoredCorpseBody(cp.Name) then
-					local anchor = getAnchor(cp)
-					local skipped = false
-					if anchor and (myPos - anchor.Position).Magnitude <= CORPSE_DWELL_RADIUS then
-						dwellTimers[sig] = (dwellTimers[sig] or 0) + safeDt
-						if dwellTimers[sig] >= DWELL_HIDE_SECONDS then hiddenPermanent[sig] = true; hideData(d); skipped = true end
+			local d = corpseESP[cp]
+			local sig = sigByObj[cp] or tostring(cp)
+			if d and cp.Parent and not hiddenPermanent[sig] and not isIgnoredCorpseBody(cp.Name) then
+				local anchor = getAnchor(cp)
+				if anchor and (myPos - anchor.Position).Magnitude <= CORPSE_DWELL_RADIUS then
+					dwellTimers[sig] = (dwellTimers[sig] or 0) + safeDt
+					if dwellTimers[sig] >= DWELL_HIDE_SECONDS then
+						hiddenPermanent[sig] = true
+						hideData(d)
+						continue
 					end
-					if not skipped then updateEntity(d, cp, corpseColor, "[CORPSE] " .. cp.Name, false, true, false, MAX_WORLD_DIST, false) end
-				else hideData(d) end
+				end
+				updateEntity(d, cp, corpseColor, "[CORPSE] " .. cp.Name, false, true, false, MAX_WORLD_DIST, false)
+			else
+				hideData(d)
 			end
 		end
-	else for _, d in pairs(corpseESP) do hideData(d) end end
-end
-
-local function safeStep(dt)
-	if isQuitting then return end
-	local ok, err = pcall(onStep, dt)
-	if not ok then warn("[MobileHvHMenu] onStep error: " .. tostring(err)) end
-end
-
-local boundRenderStep = false
-pcall(function()
-	RunService:BindToRenderStep("MobileHvHMenu", Enum.RenderPriority.Camera.Value + 1, function(dt)
-		if aimMethod == 2 then safeStep(dt) end
-	end)
-	boundRenderStep = true
-end)
-
-local stepConn = RunService.RenderStepped:Connect(function(dt)
-	if aimMethod == 1 or not boundRenderStep then safeStep(dt) end
-end)
-
-quitBtn.Activated:Connect(function()
-	if isQuitting then return end
-	isQuitting = true; loshpedToken += 1; loshpedScreen.Visible = false; recoilOffset = Vector3.zero
-	snakePaused = true; setAiming(false); isFiring = false
-	applyNoFog(false); applyFullBright(false)
-	if boundRenderStep then pcall(function() RunService:UnbindFromRenderStep("MobileHvHMenu") end) end
-	if stepConn then stepConn:Disconnect() end
-	if boombox then boombox:Stop(); boombox:Destroy() end
-	for _, map in ipairs({ playerESP, npcESP, containerESP, lootESP, corpseESP }) do
-		for k, d in pairs(map) do destroyData(d); map[k] = nil end
+	else
+		for _, d in pairs(corpseESP) do hideData(d) end
 	end
-	if highlightsFolder then highlightsFolder:Destroy() end
-	if screenGui then screenGui:Destroy() end
+end
+
+RunService.RenderStepped:Connect(function(dt)
+	if aimMethod == 1 then onStep(dt) end
+end)
+RunService:BindToRenderStep("MobileHvHMenu", Enum.RenderPriority.Camera.Value + 1, function(dt)
+	if aimMethod == 2 then onStep(dt) end
 end)
