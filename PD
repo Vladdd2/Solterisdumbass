@@ -1,14 +1,3 @@
---[[
-	HvH-меню для телефонов (LocalScript)
-	Куда класть: StarterPlayer > StarterPlayerScripts
-
-	Что есть:
-	  • кнопка ☰ — открыть/закрыть меню (перетаскивается пальцем)
-	  • кнопка AIM — удерживаешь = целишься (или режим «переключатель»)
-	  • кнопка «Вернуть кнопку AIM на место» во вкладке «Аим»
-	  • пока меню открыто, кнопку AIM можно таскать пальцем (режим редактирования)
-]]
-
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 local UserInputService = game:GetService("UserInputService")
@@ -28,9 +17,9 @@ end)
 local MENU_BTN_DEFAULT = UDim2.new(1, -64, 0, 60)
 local AIM_BTN_DEFAULT = UDim2.new(1, -130, 0.5, -35)
 local NPC_CONTAINER = workspace
-local NPC_SCAN_INTERVAL = 4.0
+local NPC_SCAN_INTERVAL = 3.0
 local MAX_HIGHLIGHTS = 6
-local MAX_WORLD_ENTITIES = 60
+local MAX_WORLD_ENTITIES = 120
 local MAX_WORLD_DIST = 320
 local MAX_BOT_DIST = 1200
 local MIN_ESP_DIST = 3
@@ -46,6 +35,7 @@ local settings = {
 	Skeleton = false,
 	Tracers = false,
 	Names = false,
+	HealthESP = true,
 	Distance = false,
 	MobESP = false,
 	ContainerESP = false,
@@ -119,23 +109,56 @@ local originalLighting = {
 	Brightness = Lighting.Brightness,
 	ClockTime = Lighting.ClockTime,
 }
-local initialAtmosphere = Lighting:FindFirstChildOfClass("Atmosphere")
-local originalAtmoDensity = initialAtmosphere and initialAtmosphere.Density or nil
+local originalAtmoDensities = setmetatable({}, { __mode = "k" })
+for _, inst in ipairs(Lighting:GetDescendants()) do
+	if inst:IsA("Atmosphere") then
+		originalAtmoDensities[inst] = inst.Density
+	end
+end
 
+local isEnforcingNoFog = false
 local function applyNoFog(state)
+	isEnforcingNoFog = true
 	pcall(function()
-		local atmo = Lighting:FindFirstChildOfClass("Atmosphere")
 		if state then
-			Lighting.FogEnd = 1000000
-			Lighting.FogStart = 999999
-			if atmo then atmo.Density = 0 end
+			Lighting.FogStart = 1e8
+			Lighting.FogEnd = 1e9
+			for _, inst in ipairs(Lighting:GetDescendants()) do
+				if inst:IsA("Atmosphere") then
+					if originalAtmoDensities[inst] == nil then
+						originalAtmoDensities[inst] = inst.Density
+					end
+					if inst.Density ~= 0 then inst.Density = 0 end
+				end
+			end
 		else
 			Lighting.FogEnd = originalLighting.FogEnd
 			Lighting.FogStart = originalLighting.FogStart
 			Lighting.FogColor = originalLighting.FogColor
-			if atmo and originalAtmoDensity ~= nil then atmo.Density = originalAtmoDensity end
+			for inst, density in pairs(originalAtmoDensities) do
+				if inst and inst.Parent then
+					inst.Density = density
+				end
+			end
 		end
 	end)
+	isEnforcingNoFog = false
+end
+
+local function enforceNoFogIfNeeded()
+	if not settings.NoFog or isEnforcingNoFog then return end
+	local needFix = Lighting.FogEnd < 1e7 or Lighting.FogStart < 1e7
+	if not needFix then
+		for _, inst in ipairs(Lighting:GetDescendants()) do
+			if inst:IsA("Atmosphere") and inst.Density > 0.001 then
+				needFix = true
+				break
+			end
+		end
+	end
+	if needFix then
+		applyNoFog(true)
+	end
 end
 
 local function applyFullBright(state)
@@ -172,8 +195,20 @@ local function enforceFullBrightIfNeeded()
 end
 
 Lighting.Changed:Connect(function()
+	if settings.NoFog then
+		enforceNoFogIfNeeded()
+	end
 	if settings.FullBright then
 		enforceFullBrightIfNeeded()
+	end
+end)
+
+Lighting.DescendantAdded:Connect(function(inst)
+	if inst:IsA("Atmosphere") then
+		originalAtmoDensities[inst] = inst.Density
+		if settings.NoFog then
+			enforceNoFogIfNeeded()
+		end
 	end
 end)
 
@@ -324,7 +359,6 @@ addStroke(fovCircle, WHITE, 1.2)
 addCorner(fovCircle, 999)
 fovCircle.Parent = overlay
 
--- Выпадающее меню фильтров (боты / оповещения / боксы / лут)
 local filterPopup = Instance.new("ScrollingFrame")
 filterPopup.Size = UDim2.fromOffset(220, 175)
 filterPopup.Position = UDim2.new(0.5, -110, 0.5, -87)
@@ -816,7 +850,7 @@ local function createSlider(tab, text, min, max, current, callback)
 	UserInputService.TouchEnded:Connect(releaseSlider)
 end
 
--- ===================== ЛОГИКА КНОПКИ AIM + СТРЕЛЬБЫ =====================
+-- ===================== ЛОГИКА КНОПКИ AIM + СТРЕЛЬБЫ (НЕ ТРОНУТА) =====================
 local lockedChar = nil
 local aimMethod = 1
 local isAiming = false
@@ -899,6 +933,7 @@ createToggle(visualTab, "TeamCheck", "Team Check")
 createToggle(visualTab, "Skeleton", "Скелет")
 createToggle(visualTab, "Tracers", "Трейсеры")
 createToggle(visualTab, "Names", "Имена")
+createToggle(visualTab, "HealthESP", "ХП")
 createToggle(visualTab, "Distance", "Дистанция")
 createToggle(visualTab, "MobESP", "Боты ВХ")
 createToggle(visualTab, "ContainerESP", "Ящики/Боксы")
@@ -1134,16 +1169,26 @@ local function getAnchor(obj)
 	if not obj then return nil end
 	if obj:IsA("BasePart") then return obj end
 	if obj:IsA("Model") then
-		return obj:FindFirstChild("HumanoidRootPart") or obj.PrimaryPart or obj:FindFirstChild("Root") or obj:FindFirstChildWhichIsA("BasePart")
+		return obj:FindFirstChild("HumanoidRootPart")
+			or obj.PrimaryPart
+			or obj:FindFirstChild("UpperTorso")
+			or obj:FindFirstChild("Torso")
+			or obj:FindFirstChild("Head")
+			or obj:FindFirstChild("Root")
+			or obj:FindFirstChildWhichIsA("BasePart", true)
 	end
 	return nil
 end
 
 local function getHealth(model)
-	local hum = model:FindFirstChildOfClass("Humanoid")
-	if hum then return hum.Health, hum.MaxHealth end
+	if not model or not model:IsA("Model") then return nil, nil end
+	local hum = model:FindFirstChildOfClass("Humanoid") or model:FindFirstChildWhichIsA("Humanoid", true)
+	if hum then return hum.Health, math.max(1, hum.MaxHealth) end
 	local hp = model:GetAttribute("Health") or model:GetAttribute("HP")
-	if type(hp) == "number" then return hp, (model:GetAttribute("MaxHealth") or 100) end
+	if type(hp) == "number" then
+		local maxHp = model:GetAttribute("MaxHealth") or model:GetAttribute("MaxHP") or 100
+		return hp, math.max(1, maxHp)
+	end
 	return nil, nil
 end
 
@@ -1159,8 +1204,10 @@ local function isValidNPC(model)
 	if hasKeyword(model.Name, worldKeywords.Excluded) then return false end
 	local hp = select(1, getHealth(model))
 	if hp ~= nil and hp <= 0 then return false end
-	local root = model:FindFirstChild("HumanoidRootPart") or model.PrimaryPart
-	return root ~= nil and (hp ~= nil or hasKeyword(model.Name, worldKeywords.Bot))
+	local root = getAnchor(model)
+	if not root then return false end
+	local hum = model:FindFirstChildOfClass("Humanoid") or model:FindFirstChildWhichIsA("Humanoid", true)
+	return hum ~= nil or hp ~= nil or hasKeyword(model.Name, worldKeywords.Bot)
 end
 
 local function getTargetPart(character)
@@ -1278,7 +1325,7 @@ local function applyNoHVRecoil(safeDt)
 	lastCamLook = Camera.CFrame.LookVector
 end
 
--- ===================== ESP + РАБОЧЕЕ СВЕЧЕНИЕ =====================
+-- ===================== ESP + ХП НАД ИГРОКАМИ + СВЕЧЕНИЕ =====================
 local BONES = {
 	{ "Head", "UpperTorso" }, { "UpperTorso", "LowerTorso" },
 	{ "UpperTorso", "LeftUpperArm" }, { "LeftUpperArm", "LeftLowerArm" }, { "LeftLowerArm", "LeftHand" },
@@ -1368,9 +1415,23 @@ local function createESPData(needHighlight)
 	d.label.TextStrokeTransparency = 0
 	d.label.TextSize = 13
 	d.label.Font = Enum.Font.GothamBold
-	d.label.Size = UDim2.fromOffset(120, 24)
+	d.label.Size = UDim2.fromOffset(140, 34)
 	d.label.Visible = false
 	d.label.Parent = overlay
+
+	d.hpFrame = Instance.new("Frame")
+	d.hpFrame.BackgroundColor3 = Color3.fromRGB(15, 16, 22)
+	d.hpFrame.BackgroundTransparency = 0.25
+	d.hpFrame.BorderSizePixel = 0
+	d.hpFrame.Visible = false
+	d.hpFrame.Parent = overlay
+	addCorner(d.hpFrame, 3)
+
+	d.hpFill = Instance.new("Frame")
+	d.hpFill.Size = UDim2.fromScale(1, 1)
+	d.hpFill.BorderSizePixel = 0
+	d.hpFill.Parent = d.hpFrame
+	addCorner(d.hpFill, 3)
 
 	d.box = Instance.new("Frame")
 	d.box.BackgroundTransparency = 1
@@ -1410,6 +1471,7 @@ local function hideData(d)
 	if not d then return end
 	d.tracer.Visible = false
 	d.label.Visible = false
+	d.hpFrame.Visible = false
 	d.box.Visible = false
 	d.modLabel.Visible = false
 	if d.highlight then
@@ -1423,6 +1485,7 @@ local function destroyData(d)
 	if not d then return end
 	d.tracer:Destroy()
 	d.label:Destroy()
+	d.hpFrame:Destroy()
 	d.box:Destroy()
 	d.modLabel:Destroy()
 	if d.highlight then d.highlight:Destroy() end
@@ -1552,13 +1615,33 @@ local function updateEntity(d, char, color, displayName, isNPC, isWorldProp, hid
 
 	if isInvis and onScreen then
 		d.modLabel.TextColor3 = getRainbowColor(d.idx * 0.25)
-		d.modLabel.Position = UDim2.fromOffset(tl and ((tl.X + br.X) * 0.5 - 35) or (rp.X - 35), tl and (tl.Y - 46) or (rp.Y - 56))
+		d.modLabel.Position = UDim2.fromOffset(tl and ((tl.X + br.X) * 0.5 - 35) or (rp.X - 35), tl and (tl.Y - 56) or (rp.Y - 66))
 		d.modLabel.Visible = true
 	else
 		d.modLabel.Visible = false
 	end
 
-	if onScreen and (settings.Tracers or settings.Names or settings.Distance) then
+	local hp, maxHp = nil, nil
+	if not isWorldProp and char:IsA("Model") then
+		hp, maxHp = getHealth(char)
+	end
+
+	local showHP = settings.HealthESP and not isWorldProp and hp ~= nil and maxHp ~= nil
+	if onScreen and showHP then
+		local ratio = math.clamp(hp / math.max(1, maxHp), 0, 1)
+		local barW = tl and math.clamp(br.X - tl.X, 42, 110) or 66
+		local cx = tl and ((tl.X + br.X) * 0.5) or rp.X
+		local barY = tl and (tl.Y - 12) or (rp.Y - 22)
+		d.hpFrame.Size = UDim2.fromOffset(barW, 5)
+		d.hpFrame.Position = UDim2.fromOffset(cx - barW * 0.5, barY)
+		d.hpFill.Size = UDim2.fromScale(ratio, 1)
+		d.hpFill.BackgroundColor3 = Color3.fromRGB(255, 65, 65):Lerp(Color3.fromRGB(65, 235, 115), ratio)
+		d.hpFrame.Visible = true
+	else
+		d.hpFrame.Visible = false
+	end
+
+	if onScreen and (settings.Tracers or settings.Names or settings.Distance or showHP) then
 		if settings.Tracers and not isWorldProp then
 			local vs = Camera.ViewportSize
 			drawLine(d.tracer, Vector2.new(vs.X / 2, vs.Y), Vector2.new(rp.X, rp.Y), color, 1.5)
@@ -1566,16 +1649,22 @@ local function updateEntity(d, char, color, displayName, isNPC, isWorldProp, hid
 			d.tracer.Visible = false
 		end
 
-		if settings.Names or settings.Distance then
-			local text = ""
-			if settings.Names or isNPC or isWorldProp then text = displayName end
-			if settings.Distance then
-				text = (text ~= "" and text .. "\n" or "") .. "[" .. math.floor(dist) .. "m]"
+		if settings.Names or settings.Distance or showHP then
+			local linesText = {}
+			if settings.Names or isNPC or isWorldProp then
+				linesText[#linesText + 1] = displayName
 			end
-			local lx = tl and ((tl.X + br.X) * 0.5 - 60) or (rp.X - 60)
-			local ly = tl and (tl.Y - 26) or (rp.Y - 35)
-			d.label.Text = text
-			d.label.Position = UDim2.fromOffset(lx, ly)
+			if showHP then
+				linesText[#linesText + 1] = string.format("%d HP", math.ceil(hp))
+			end
+			if settings.Distance then
+				linesText[#linesText + 1] = "[" .. math.floor(dist) .. "m]"
+			end
+			local cx = tl and ((tl.X + br.X) * 0.5) or rp.X
+			local topY = tl and tl.Y or rp.Y
+			local ly = topY - (showHP and 38 or 24)
+			d.label.Text = table.concat(linesText, "\n")
+			d.label.Position = UDim2.fromOffset(cx - 70, ly)
 			d.label.Visible = true
 		else
 			d.label.Visible = false
@@ -1694,10 +1783,12 @@ local function hideAllESP()
 	for _, d in pairs(corpseESP) do hideData(d) end
 end
 
-for _, obj in ipairs(NPC_CONTAINER:GetChildren()) do
-	enqueueCandidate(obj)
+for _, obj in ipairs(NPC_CONTAINER:GetDescendants()) do
+	if obj:IsA("Model") or obj:IsA("BasePart") then
+		enqueueCandidate(obj)
+	end
 end
-processPendingQueue(60)
+processPendingQueue(250)
 
 local function onStep(dt)
 	if not Camera then return end
@@ -1705,14 +1796,14 @@ local function onStep(dt)
 	local spikeFrame = (dt or 0) > 0.12
 
 	local nowL = os.clock()
-	if nowL - lastLightApply > 0.6 then
+	if nowL - lastLightApply > 0.35 then
 		lastLightApply = nowL
-		if settings.NoFog then applyNoFog(true) end
+		if settings.NoFog then enforceNoFogIfNeeded() end
 		if settings.FullBright then enforceFullBrightIfNeeded() end
 	end
 
 	if not spikeFrame and #pendingQueue > 0 then
-		processPendingQueue(12)
+		processPendingQueue(24)
 	end
 
 	if nowL - lastWorldScan >= NPC_SCAN_INTERVAL then
@@ -1721,6 +1812,11 @@ local function onStep(dt)
 		pruneList(containerList, containerESP)
 		pruneList(lootList, lootESP)
 		pruneList(corpseList, corpseESP, function(o) return not isIgnoredCorpseBody(o.Name) end)
+		for _, obj in ipairs(workspace:GetDescendants()) do
+			if (obj:IsA("Model") or obj:IsA("BasePart")) and not trackedSet[obj] then
+				enqueueCandidate(obj)
+			end
+		end
 	end
 
 	local myPos = Camera.CFrame.Position
@@ -1769,7 +1865,7 @@ local function onStep(dt)
 	applyNoHVRecoil(safeDt)
 
 	local visualsOn = settings.ESP or settings.Chams or settings.AdminCheck or settings.Skeleton
-		or settings.Tracers or settings.Names or settings.Distance
+		or settings.Tracers or settings.Names or settings.HealthESP or settings.Distance
 		or settings.MobESP or settings.ContainerESP or settings.LootESP or settings.CorpseESP
 
 	if not visualsOn then
