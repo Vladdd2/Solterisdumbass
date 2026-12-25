@@ -1,3 +1,14 @@
+--[[
+	HvH-меню для телефонов (LocalScript)
+	Куда класть: StarterPlayer > StarterPlayerScripts
+
+	Что есть:
+	  • кнопка ☰ — открыть/закрыть меню (перетаскивается пальцем)
+	  • кнопка AIM — удерживаешь = целишься (или режим «переключатель»)
+	  • кнопка «Вернуть кнопку AIM на место» во вкладке «Аим»
+	  • пока меню открыто, кнопку AIM можно таскать пальцем (режим редактирования)
+]]
+
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 local UserInputService = game:GetService("UserInputService")
@@ -1325,7 +1336,7 @@ local function applyNoHVRecoil(safeDt)
 	lastCamLook = Camera.CFrame.LookVector
 end
 
--- ===================== ESP + ХП НАД ИГРОКАМИ + СВЕЧЕНИЕ =====================
+-- ===================== ESP + ХП ЦИФРАМИ НАД ИГРОКАМИ + СВЕЧЕНИЕ =====================
 local BONES = {
 	{ "Head", "UpperTorso" }, { "UpperTorso", "LowerTorso" },
 	{ "UpperTorso", "LeftUpperArm" }, { "LeftUpperArm", "LeftLowerArm" }, { "LeftLowerArm", "LeftHand" },
@@ -1415,23 +1426,9 @@ local function createESPData(needHighlight)
 	d.label.TextStrokeTransparency = 0
 	d.label.TextSize = 13
 	d.label.Font = Enum.Font.GothamBold
-	d.label.Size = UDim2.fromOffset(140, 34)
+	d.label.Size = UDim2.fromOffset(220, 34)
 	d.label.Visible = false
 	d.label.Parent = overlay
-
-	d.hpFrame = Instance.new("Frame")
-	d.hpFrame.BackgroundColor3 = Color3.fromRGB(15, 16, 22)
-	d.hpFrame.BackgroundTransparency = 0.25
-	d.hpFrame.BorderSizePixel = 0
-	d.hpFrame.Visible = false
-	d.hpFrame.Parent = overlay
-	addCorner(d.hpFrame, 3)
-
-	d.hpFill = Instance.new("Frame")
-	d.hpFill.Size = UDim2.fromScale(1, 1)
-	d.hpFill.BorderSizePixel = 0
-	d.hpFill.Parent = d.hpFrame
-	addCorner(d.hpFill, 3)
 
 	d.box = Instance.new("Frame")
 	d.box.BackgroundTransparency = 1
@@ -1471,7 +1468,6 @@ local function hideData(d)
 	if not d then return end
 	d.tracer.Visible = false
 	d.label.Visible = false
-	d.hpFrame.Visible = false
 	d.box.Visible = false
 	d.modLabel.Visible = false
 	if d.highlight then
@@ -1485,7 +1481,6 @@ local function destroyData(d)
 	if not d then return end
 	d.tracer:Destroy()
 	d.label:Destroy()
-	d.hpFrame:Destroy()
 	d.box:Destroy()
 	d.modLabel:Destroy()
 	if d.highlight then d.highlight:Destroy() end
@@ -1548,7 +1543,7 @@ local function getScreenBox(model)
 	return Vector2.new(minX, minY), Vector2.new(maxX, maxY)
 end
 
-local function updateEntity(d, char, color, displayName, isNPC, isWorldProp, hideWhenAimed, maxDist, showBox)
+local function updateEntity(d, char, color, displayName, isNPC, isWorldProp, hideWhenAimed, maxDist, showBox, isPlayer)
 	local root = getAnchor(char)
 	if not root or not char.Parent then
 		hideData(d)
@@ -1615,33 +1610,19 @@ local function updateEntity(d, char, color, displayName, isNPC, isWorldProp, hid
 
 	if isInvis and onScreen then
 		d.modLabel.TextColor3 = getRainbowColor(d.idx * 0.25)
-		d.modLabel.Position = UDim2.fromOffset(tl and ((tl.X + br.X) * 0.5 - 35) or (rp.X - 35), tl and (tl.Y - 56) or (rp.Y - 66))
+		d.modLabel.Position = UDim2.fromOffset(tl and ((tl.X + br.X) * 0.5 - 35) or (rp.X - 35), tl and (tl.Y - 46) or (rp.Y - 56))
 		d.modLabel.Visible = true
 	else
 		d.modLabel.Visible = false
 	end
 
 	local hp, maxHp = nil, nil
-	if not isWorldProp and char:IsA("Model") then
+	if isPlayer and settings.HealthESP and char:IsA("Model") then
 		hp, maxHp = getHealth(char)
 	end
 
-	local showHP = settings.HealthESP and not isWorldProp and hp ~= nil and maxHp ~= nil
-	if onScreen and showHP then
-		local ratio = math.clamp(hp / math.max(1, maxHp), 0, 1)
-		local barW = tl and math.clamp(br.X - tl.X, 42, 110) or 66
-		local cx = tl and ((tl.X + br.X) * 0.5) or rp.X
-		local barY = tl and (tl.Y - 12) or (rp.Y - 22)
-		d.hpFrame.Size = UDim2.fromOffset(barW, 5)
-		d.hpFrame.Position = UDim2.fromOffset(cx - barW * 0.5, barY)
-		d.hpFill.Size = UDim2.fromScale(ratio, 1)
-		d.hpFill.BackgroundColor3 = Color3.fromRGB(255, 65, 65):Lerp(Color3.fromRGB(65, 235, 115), ratio)
-		d.hpFrame.Visible = true
-	else
-		d.hpFrame.Visible = false
-	end
-
-	if onScreen and (settings.Tracers or settings.Names or settings.Distance or showHP) then
+	local showNameOrHP = settings.Names or isNPC or isWorldProp or (hp ~= nil)
+	if onScreen and (settings.Tracers or showNameOrHP or settings.Distance) then
 		if settings.Tracers and not isWorldProp then
 			local vs = Camera.ViewportSize
 			drawLine(d.tracer, Vector2.new(vs.X / 2, vs.Y), Vector2.new(rp.X, rp.Y), color, 1.5)
@@ -1649,22 +1630,23 @@ local function updateEntity(d, char, color, displayName, isNPC, isWorldProp, hid
 			d.tracer.Visible = false
 		end
 
-		if settings.Names or settings.Distance or showHP then
-			local linesText = {}
+		if showNameOrHP or settings.Distance then
+			local topLine = ""
 			if settings.Names or isNPC or isWorldProp then
-				linesText[#linesText + 1] = displayName
+				topLine = displayName
 			end
-			if showHP then
-				linesText[#linesText + 1] = string.format("%d HP", math.ceil(hp))
+			if hp ~= nil and maxHp ~= nil then
+				local hpText = string.format("[%d/%d HP]", math.ceil(hp), math.ceil(maxHp))
+				topLine = (topLine ~= "" and (topLine .. " " .. hpText) or hpText)
 			end
+			local text = topLine
 			if settings.Distance then
-				linesText[#linesText + 1] = "[" .. math.floor(dist) .. "m]"
+				text = (text ~= "" and text .. "\n" or "") .. "[" .. math.floor(dist) .. "m]"
 			end
 			local cx = tl and ((tl.X + br.X) * 0.5) or rp.X
 			local topY = tl and tl.Y or rp.Y
-			local ly = topY - (showHP and 38 or 24)
-			d.label.Text = table.concat(linesText, "\n")
-			d.label.Position = UDim2.fromOffset(cx - 70, ly)
+			d.label.Text = text
+			d.label.Position = UDim2.fromOffset(cx - 110, topY - 30)
 			d.label.Visible = true
 		else
 			d.label.Visible = false
@@ -1890,7 +1872,7 @@ local function onStep(dt)
 			local char = not isSameTeam(player) and player.Character or nil
 			local hum = char and char:FindFirstChildOfClass("Humanoid")
 			if char and hum and hum.Health > 0 then
-				updateEntity(d, char, color, player.Name, false, false, false, nil, true)
+				updateEntity(d, char, color, player.Name, false, false, false, nil, true, true)
 			else
 				hideData(d)
 			end
@@ -1903,7 +1885,7 @@ local function onStep(dt)
 			local d = npcESP[npc]
 			if d then
 				if npc.Parent and isFilterEnabled(botShowFilter, npc.Name) and isValidNPC(npc) then
-					updateEntity(d, npc, npcColor, "[BOT] " .. npc.Name, true, false, false, MAX_BOT_DIST, true)
+					updateEntity(d, npc, npcColor, "[BOT] " .. npc.Name, true, false, false, MAX_BOT_DIST, true, false)
 				else
 					hideData(d)
 				end
@@ -1919,7 +1901,7 @@ local function onStep(dt)
 			local d = containerESP[cnt]
 			local sig = sigByObj[cnt] or tostring(cnt)
 			if d and cnt.Parent and not hiddenPermanent[sig] and isFilterEnabled(boxShowFilter, cnt.Name) then
-				updateEntity(d, cnt, boxColor, "[BOX] " .. cnt.Name, false, true, true, MAX_WORLD_DIST, true)
+				updateEntity(d, cnt, boxColor, "[BOX] " .. cnt.Name, false, true, true, MAX_WORLD_DIST, true, false)
 			else
 				hideData(d)
 			end
@@ -1933,7 +1915,7 @@ local function onStep(dt)
 		for _, item in ipairs(lootList) do
 			local d = lootESP[item]
 			if d and item.Parent and isFilterEnabled(lootShowFilter, item.Name) then
-				updateEntity(d, item, lootColor, "[LOOT] " .. item.Name, false, true, false, MAX_WORLD_DIST, false)
+				updateEntity(d, item, lootColor, "[LOOT] " .. item.Name, false, true, false, MAX_WORLD_DIST, false, false)
 			else
 				hideData(d)
 			end
@@ -1957,7 +1939,7 @@ local function onStep(dt)
 						continue
 					end
 				end
-				updateEntity(d, cp, corpseColor, "[CORPSE] " .. cp.Name, false, true, false, MAX_WORLD_DIST, false)
+				updateEntity(d, cp, corpseColor, "[CORPSE] " .. cp.Name, false, true, false, MAX_WORLD_DIST, false, false)
 			else
 				hideData(d)
 			end
